@@ -13,7 +13,7 @@ A personal surge detector for Boston. Every 10 minutes it saves a snapshot of th
 | Weather | NWS | Context |
 | Ticketed events (optional) | Ticketmaster Discovery | Explains surges that happen near a venue |
 
-**Surge score.** A z-score of the current value compared with the cell's history for the same weekday/weekend type and ±30 minutes, over the last 42 days. A surge is z ≥ 2. A cell needs ≥6 samples from ≥2 days before its z-score is used. Until then it runs in **learning mode**, where only obvious hotspots (docks ≥85% full, heavy crowding) and MBTA event alerts show up. When a location is available, results are ranked by `score / (1 + km / 3)`.
+**Surge score.** A z-score of the current value compared with the cell's running baseline for the same weekday/weekend type and ±30 minutes (roughly the last 4–10 weeks of samples). A surge is z ≥ 2. A cell needs ≥6 samples from ≥2 days before its z-score is used. Until then it runs in **learning mode**, where only obvious hotspots (docks ≥85% full, heavy crowding) and MBTA event alerts show up. When a location is available, results are ranked by `score / (1 + km / 3)`.
 
 ## Event listings
 
@@ -53,7 +53,10 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
 2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min) and `ingest.yml` (events, daily) handle the rest.
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
-Each snapshot is about 450 rows. Rows older than 180 days are deleted.
+## Storage and health
+
+- **Storage.** Each snapshot is about 450 rows (roughly 70 KB). Once a snapshot is 2 hours old, it's folded into `cell_baselines`: a running mean and variance for each cell, weekday/weekend and half-hour slot (about 43k rows, a fixed size). Raw snapshots are deleted after 10 days, so the database stays around 100 MB instead of growing about 10 MB a day.
+- **Health.** `health.yml` calls `/api/health` every hour. It sends a push notification, at most once a day per problem, when snapshots stop, a live source fails three times in a row, the daily event update doesn't run, or an event update reports errors. If the app itself is unreachable, the workflow fails and GitHub emails you.

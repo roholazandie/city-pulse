@@ -1,3 +1,4 @@
+import { readBaselines } from "./baseline";
 import { collect } from "./collect";
 import { getDb } from "./db";
 import { cellCenter, distanceKm, localSlot, placeName } from "./geo";
@@ -62,15 +63,6 @@ interface CellNow {
   load: number;
 }
 
-interface Baseline {
-  cell: string;
-  n: number;
-  days: number;
-  fill_mean: number | null;
-  fill_sd: number | null;
-  load_mean: number;
-  load_sd: number | null;
-}
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const z = (x: number, mean: number, sd: number | null, floor: number) => (x - mean) / Math.max(sd ?? 0, floor);
@@ -126,17 +118,7 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
 
   const [current, baselines, alertRows, cityNow, cityBase] = await Promise.all([
     db.query<CellNow>("select cell, bikes, capacity, stations, vehicles, load from cell_metrics where ts = $1", [at]),
-    db.query<Baseline>(
-      `select cell,
-              count(*)::int as n,
-              count(distinct date_trunc('day', ts - interval '5 hours'))::int as days,
-              avg(bikes::float8 / nullif(capacity, 0))::float8 as fill_mean,
-              stddev_samp(bikes::float8 / nullif(capacity, 0))::float8 as fill_sd,
-              avg(load)::float8 as load_mean,
-              stddev_samp(load)::float8 as load_sd
-       from cell_metrics where ${baselineWhere} group by cell`,
-      baselineParams,
-    ),
+    readBaselines(db, weekend, slots),
     db.query<{ id: string; header: string; label: string | null; lat: number; lon: number; severity: number; ends_at: Date | null }>(
       `select id, header, label, lat, lon, severity, ends_at from alerts
        where last_seen >= $1::timestamptz - interval '1 minute' and lat is not null`,

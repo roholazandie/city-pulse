@@ -26,7 +26,8 @@ const SCHEMA = [
      load real not null,
      primary key (cell, ts)
    )`,
-  `create index if not exists cell_metrics_slot_idx on cell_metrics (weekend, slot, ts)`,
+  // Baselines now come from cell_baselines, so raw rows no longer need a slot index.
+  `drop index if exists cell_metrics_slot_idx`,
   `create table if not exists city_metrics (
      ts timestamptz primary key,
      slot smallint not null,
@@ -97,6 +98,26 @@ const SCHEMA = [
      summary jsonb not null
    )`,
   `alter table source_pages add column if not exists links jsonb`,
+  `alter table collections add column if not exists folded boolean not null default false`,
+  `create table if not exists cell_baselines (
+     cell text not null,
+     weekend boolean not null,
+     slot smallint not null,
+     n int not null,
+     n_fill int not null,
+     mean_fill real,
+     var_fill real not null,
+     mean_load real not null,
+     var_load real not null,
+     days int not null,
+     last_date date not null,
+     primary key (cell, weekend, slot)
+   )`,
+  // Small key/value store for housekeeping timestamps.
+  `create table if not exists meta (
+     key text primary key,
+     value text not null
+   )`,
   `create table if not exists push_subscriptions (
      endpoint text primary key,
      subscription jsonb not null,

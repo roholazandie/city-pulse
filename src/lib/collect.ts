@@ -1,15 +1,22 @@
-import { getDb } from "./db";
+import { foldPending } from "./baseline";
+import { getDb, type Db } from "./db";
 import { cellOf, localSlot } from "./geo";
 import { fetchStations } from "./sources/bluebikes";
 import { EVENT_CAUSES, fetchAlerts, fetchStopCoords, fetchVehicles } from "./sources/mbta";
 
 const MIN_INTERVAL_MS = 4 * 60_000;
-const RETENTION_DAYS = 180;
+// Raw snapshots feed the running baselines and are then only kept for debugging.
+const RAW_RETENTION_DAYS = 10;
+// City-wide rows are one per snapshot, so a longer history is cheap.
+const CITY_RETENTION_DAYS = 180;
+const PUSH_LOG_RETENTION_DAYS = 30;
 
 export interface CollectResult {
   ts: string;
   skipped?: boolean;
   cells?: number;
+  /** Snapshots folded into the running baselines this run. */
+  folded?: number;
   eventAlerts?: number;
   errors: string[];
 }
@@ -114,9 +121,24 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
     dow,
     JSON.stringify({ errors }),
   ]);
-  if (now.getUTCHours() === 4 && now.getUTCMinutes() < 10) {
-    await db.query(`delete from cell_metrics where ts < now() - interval '${RETENTION_DAYS} days'`);
-    await db.query(`delete from city_metrics where ts < now() - interval '${RETENTION_DAYS} days'`);
+  try {
+    result.folded = await foldPending(db);
+    await pruneDaily(db);
+  } catch (err) {
+    errors.push(`housekeeping: ${err}`);
   }
   return result;
+}
+
+/** Deletes old rows at most once a day, whenever a collection runs. */
+async function pruneDaily(db: Db) {
+  const [last] = await db.query<{ value: string }>("select value from meta where key = 'pruned_at'");
+  if (last && Date.now() - Date.parse(last.value) < 24 * 3600_000) return;
+  await db.query(`delete from cell_metrics where ts < now() - interval '${RAW_RETENTION_DAYS} days'`);
+  await db.query(`delete from city_metrics where ts < now() - interval '${CITY_RETENTION_DAYS} days'`);
+  await db.query(`delete from push_log where sent_at < now() - interval '${PUSH_LOG_RETENTION_DAYS} days'`);
+  await db.query(
+    `insert into meta (key, value) values ('pruned_at', $1) on conflict (key) do update set value = $1`,
+    [new Date().toISOString()],
+  );
 }

@@ -1,0 +1,15 @@
+# Hourly health check: the app pushes a notification when snapshots stop, sources keep
+# failing, or the daily event update breaks. If the app itself is unreachable this job
+# fails, and GitHub emails you about the failed run.
+name: health
+on:
+  schedule:
+    - cron: "40 * * * *"
+  workflow_dispatch:
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/health"
