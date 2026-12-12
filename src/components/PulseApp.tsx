@@ -25,6 +25,18 @@ async function fetchPulse(loc: Here): Promise<Pulse> {
   return json;
 }
 
+/** Opens Apple Maps on iPhone/iPad and Google Maps elsewhere. */
+function mapsUrl(query: string): string {
+  const q = encodeURIComponent(query);
+  const apple = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
+  return apple ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
+function eventPlaceQuery(e: PulseEvent): string | null {
+  if (!e.venue && !e.address) return e.lat != null && e.lon != null ? `${e.lat},${e.lon}` : null;
+  return [e.venue, e.address ?? `${e.neighborhood ?? "Boston"}, MA`].filter(Boolean).join(", ");
+}
+
 function ago(iso: string | null): string {
   if (!iso) return "never";
   const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
@@ -311,7 +323,7 @@ function SurgeRow({ surge }: { surge: Surge }) {
             </ul>
           )}
           <a
-            href={`https://www.google.com/maps/search/?api=1&query=${surge.lat},${surge.lon}`}
+            href={mapsUrl(`${surge.lat},${surge.lon}`)}
             target="_blank"
             rel="noreferrer"
             className="mt-2 inline-block text-accent"
@@ -479,27 +491,46 @@ function EventCard({ event: e, featured = false }: { event: PulseEvent; featured
   const sites = [...new Set(e.sources.map((s) => s.source))];
   const when = e.allDay ? "All day" : time(e.start);
   const where = [e.venue, e.neighborhood].filter(Boolean).join(" · ");
+  const place = eventPlaceQuery(e);
   return (
-    <a
-      href={e.url ?? e.sources[0]?.url}
-      target="_blank"
-      rel="noreferrer"
-      className={`block p-3 text-sm ${featured ? "rounded-xl border border-border bg-surface p-4" : ""}`}
-    >
+    <div className={`p-3 text-sm ${featured ? "rounded-xl border border-border bg-surface p-4" : ""}`}>
       <div className="flex justify-between gap-3">
-        <span className={featured ? "text-base font-semibold leading-tight" : "font-medium"}>{e.name}</span>
+        <a
+          href={e.url ?? e.sources[0]?.url}
+          target="_blank"
+          rel="noreferrer"
+          className={featured ? "text-base font-semibold leading-tight" : "font-medium"}
+        >
+          {e.name}
+        </a>
         <span className="shrink-0 text-right text-muted">
           {when}
           {e.distanceKm != null && <span className="block text-xs">{e.distanceKm.toFixed(1)} km</span>}
         </span>
       </div>
-      {where && <p className="mt-0.5 text-muted">{where}</p>}
+      {where &&
+        (place ? (
+          <a
+            href={mapsUrl(place)}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-0.5 inline-flex items-center gap-1 text-muted underline decoration-border underline-offset-2"
+          >
+            <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            {where}
+          </a>
+        ) : (
+          <p className="mt-0.5 text-muted">{where}</p>
+        ))}
       {e.why && <p className={`mt-1.5 ${featured ? "" : "text-muted"}`}>{e.why}</p>}
       <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
         {e.category && <span>{CATEGORY_LABEL[e.category] ?? e.category}</span>}
         {e.price === "free" && <span className="text-accent">Free</span>}
         <span title={sites.join(", ")}>{sites.length > 1 ? `✓ ${sites.length} sources` : sites[0]}</span>
       </p>
-    </a>
+    </div>
   );
 }

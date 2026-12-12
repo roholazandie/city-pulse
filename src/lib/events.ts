@@ -7,6 +7,7 @@ export interface PulseEvent {
   end: string | null;
   allDay: boolean;
   venue: string | null;
+  address: string | null;
   neighborhood: string | null;
   lat: number | null;
   lon: number | null;
@@ -20,7 +21,7 @@ export interface PulseEvent {
   distanceKm?: number;
 }
 
-const COLUMNS = `id, title, start_at, end_at, all_day, venue, neighborhood, lat, lon, url, price, category, interest, why,
+const COLUMNS = `id, title, start_at, end_at, all_day, venue, address, neighborhood, lat, lon, url, price, category, interest, why,
                  pick_why, sources, pick_rank`;
 const ORDER = "order by pick_rank asc nulls last, interest desc nulls last, start_at";
 
@@ -59,6 +60,7 @@ function toEvent(r: Record<string, never>): PulseEvent {
     end: r.end_at ? new Date(r.end_at).toISOString() : null,
     allDay: r.all_day,
     venue: r.venue,
+    address: r.address,
     neighborhood: r.neighborhood,
     lat: r.lat,
     lon: r.lon,
