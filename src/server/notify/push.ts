@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { sendNotification, setVapidDetails, type PushSubscription } from "web-push";
 import { env } from "@/server/env";
 import type { Db } from "@/server/db/client";
@@ -58,6 +59,9 @@ function configure(): boolean {
 export async function subscribers(db: Db): Promise<Subscriber[]> {
   return db.query<Subscriber>("select endpoint, subscription, lat, lon, digest, surges from push_subscriptions");
 }
+
+/** A short, stable id for a subscription, used in send-once keys. */
+export const subscriptionKey = (endpoint: string) => createHash("sha1").update(endpoint).digest("hex").slice(0, 12);
 
 /** Sends one notification; drops the subscription if the push service says it's gone. */
 export async function send(db: Db, sub: Subscriber, payload: PushPayload): Promise<boolean> {

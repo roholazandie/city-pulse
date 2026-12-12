@@ -241,6 +241,12 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, plan, onMap]);
 
+  // Markers rebuild on a theme change; the route line is a map layer, so recolor it here.
+  useEffect(() => {
+    const m = map.current;
+    if (m && ready && m.getLayer(ROUTE_SOURCE)) m.setPaintProperty(ROUTE_SOURCE, "line-color", token("--accent"));
+  }, [scheme, ready]);
+
   if (failed) {
     return (
       <div className="grid h-full place-items-center p-6 text-center text-sm text-muted">

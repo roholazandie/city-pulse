@@ -17,6 +17,8 @@ const PUSH_LOG_RETENTION_DAYS = 30;
 export interface CollectResult {
   ts: string;
   skipped?: boolean;
+  /** Feeds that failed this run, by name. */
+  failed?: string[];
   cells?: number;
   /** Snapshots folded into the running baselines this run. */
   folded?: number;
@@ -51,28 +53,64 @@ async function recordHistory(db: Db, at: Date) {
   ]);
 }
 
+// A snapshot that hasn't released its lock after this long is assumed dead.
+const LOCK_STALE = "2 minutes";
+
+/**
+ * Takes the snapshot lock: one row in meta, claimed atomically. Page loads and the scheduler
+ * can both trigger a snapshot, and two at once would double-count bike flow.
+ */
+async function lock(db: Db, token: string): Promise<boolean> {
+  const rows = await db.query(
+    `insert into meta (key, value) values ('collect_lock', $1)
+     on conflict (key) do update set value = excluded.value
+       where split_part(meta.value, '|', 1)::timestamptz < now() - interval '${LOCK_STALE}'
+     returning key`,
+    [token],
+  );
+  return rows.length > 0;
+}
+
+const unlock = (db: Db, token: string) => db.query("delete from meta where key = 'collect_lock' and value = $1", [token]);
+
+/** The newest snapshot with bike and transit data, which is what the app shows. */
+export async function latestComplete(db: Db): Promise<Date | null> {
+  const [row] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections where complete");
+  return row?.ts ? new Date(row.ts) : null;
+}
+
 /** Takes one snapshot of the city: bikes, transit, alerts and (optionally) road traffic. */
 export async function collect({ force = false } = {}): Promise<CollectResult> {
   const db = await getDb();
   const now = new Date();
-
-  if (!force) {
-    const [last] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
-    if (last?.ts && now.getTime() - new Date(last.ts).getTime() < MIN_INTERVAL_MS) {
-      return { ts: new Date(last.ts).toISOString(), skipped: true, errors: [] };
+  const token = `${now.toISOString()}|${Math.random().toString(36).slice(2)}`;
+  if (!(await lock(db, token))) return { ts: now.toISOString(), skipped: true, errors: [] };
+  try {
+    if (!force) {
+      const last = await latestComplete(db);
+      if (last && now.getTime() - last.getTime() < MIN_INTERVAL_MS) {
+        return { ts: last.toISOString(), skipped: true, errors: [] };
+      }
     }
+    return await snapshot(db, now);
+  } finally {
+    await unlock(db, token);
   }
+}
 
+async function snapshot(db: Db, now: Date): Promise<CollectResult> {
   const [stations, vehicles, alerts, traffic] = await Promise.allSettled([
     fetchStations(),
     fetchVehicles(),
     fetchAlerts(),
     fetchTraffic(),
   ]);
-  const errors = [stations, vehicles, alerts, traffic].flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
+  const feeds = { bluebikes: stations, vehicles, alerts, traffic } as const;
+  const failed = Object.entries(feeds).flatMap(([name, r]) => (r.status === "rejected" ? [name] : []));
+  const errors = Object.entries(feeds).flatMap(([name, r]) => (r.status === "rejected" ? [`${name}: ${r.reason}`] : []));
   const road = traffic.status === "fulfilled" ? traffic.value : null;
   const alertList = alerts.status === "fulfilled" ? alerts.value : [];
-  const result: CollectResult = { ts: now.toISOString(), errors };
+  const result: CollectResult = { ts: now.toISOString(), errors, failed };
 
   // Cell and city rows need both sources, or the baselines get skewed by zeros.
   if (stations.status === "fulfilled" && vehicles.status === "fulfilled") {
@@ -83,12 +121,10 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
   await saveRoadClosures(db, now, road);
 
   const { slot, dow } = localSlot(now);
-  await db.query("insert into collections (ts, slot, dow, sources) values ($1,$2,$3,$4::text::jsonb)", [
-    now,
-    slot,
-    dow,
-    JSON.stringify({ errors }),
-  ]);
+  await db.query(
+    "insert into collections (ts, slot, dow, sources, complete) values ($1,$2,$3,$4::text::jsonb,$5)",
+    [now, slot, dow, JSON.stringify({ errors, failed }), result.cells != null],
+  );
   await recordHistory(db, now);
 
   try {

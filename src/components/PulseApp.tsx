@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CACHED, fetchPulse } from "@/client/api";
+import { CACHED, canUseCache, fetchPulse } from "@/client/api";
 import { ago } from "@/client/format";
 import type { Here } from "@/client/types";
 import { useTab } from "@/client/useTab";
@@ -32,19 +32,24 @@ export default function PulseApp() {
 
   // Paint the last cached pulse at once on launch, then replace it when fresh data arrives.
   const fresh = useRef(false);
+  // Responses can arrive out of order (one may have triggered a slow snapshot); only the
+  // newest request's answer is shown.
+  const latest = useRef(0);
   const load = useCallback((loc: Here) => {
-    if (!fresh.current)
+    const id = ++latest.current;
+    if (!fresh.current && canUseCache())
       fetchPulse(loc, CACHED).then(
-        (p) => !fresh.current && setPulse(p),
+        (p) => !fresh.current && id === latest.current && setPulse(p),
         () => {},
       );
     return fetchPulse(loc).then(
       (p) => {
+        if (id !== latest.current) return;
         fresh.current = true;
         setPulse(p);
         setError(null);
       },
-      (err) => setError(String(err)),
+      (err) => id === latest.current && setError(err instanceof Error ? err.message : String(err)),
     );
   }, []);
 

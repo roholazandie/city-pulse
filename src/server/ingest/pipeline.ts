@@ -3,12 +3,18 @@ import { createHash } from "node:crypto";
 import { getDb, insertMany, type Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { localDate } from "@/shared/geo";
-import { bostonDateTime, bostonTime, longDay } from "@/shared/time";
+import { addDays, bostonDateTime, bostonTime, longDay } from "@/shared/time";
 import { fetchWeather } from "@/server/feeds/weather";
 import { tasteSummary } from "@/server/events/taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "@/server/ingest/geocode";
 import { chunk } from "@/server/ingest/html";
-import { curateEvents, extractEvents, suggestVenueAddresses, type ExtractedEvent, type Usage } from "@/server/ingest/llm";
+import {
+  curateEvents,
+  extractEvents,
+  suggestVenueAddresses,
+  type ExtractedEvent,
+  type Usage,
+} from "@/server/ingest/llm";
 import { nearlySame, similar, titleTokens } from "@/server/ingest/match";
 import { listingPages, readPage, readTicketmaster, type Page, type PageContent } from "@/server/ingest/sources";
 
@@ -18,7 +24,6 @@ const LLM_CONCURRENCY = 12;
 // Venue lookups mostly happen during collections; the daily run adds a longer pass.
 const GEOCODE_BUDGET_MS = 40_000;
 const ADDRESS_BATCH = 60;
-const DAYS = env.eventsDays();
 // Today's page is re-read whenever its events change; later days are re-read at
 // most every few days, which keeps the daily run to about one or two pages.
 const TODAY_MAX_AGE_HOURS = 12;
@@ -86,7 +91,10 @@ export function gate(limit: number) {
  */
 export function eventId(date: string, start: Date, allDay: boolean, tokens: Set<string>): string {
   const time = allDay ? "all-day" : bostonTime(start);
-  return createHash("sha1").update(`${date}|${time}|${[...tokens].sort().join(" ")}`).digest("hex").slice(0, 16);
+  return createHash("sha1")
+    .update(`${date}|${time}|${[...tokens].sort().join(" ")}`)
+    .digest("hex")
+    .slice(0, 16);
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -115,7 +123,9 @@ async function extractPage(
   // Listing pages rotate promo slots on every load, so a page counts as unchanged when
   // its set of linked events is nearly the same; a max age still catches edits.
   const linkSet = [...new Set(content.links)].sort();
-  const hash = createHash("sha256").update(linkSet.length >= 20 ? linkSet.join("\n") : content.text).digest("hex");
+  const hash = createHash("sha256")
+    .update(linkSet.length >= 20 ? linkSet.join("\n") : content.text)
+    .digest("hex");
   const [prev] = await db.query<{ hash: string; links: string[] | null; events: ExtractedEvent[] }>(
     `select hash, links, events from source_pages where url = $1 and fetched_at > now() - interval '${isToday ? TODAY_MAX_AGE_HOURS : FUTURE_MAX_AGE_HOURS} hours'`,
     [page.url],
@@ -134,12 +144,19 @@ async function extractPage(
   };
   const found = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
 
-  // Keep what earlier runs found on this page too: one pass can miss listings that another catches.
-  const [earlier] = await db.query<{ events: ExtractedEvent[] }>("select events from source_pages where url = $1", [page.url]);
+  // Keep what earlier runs found on this page too: one pass can miss listings that another
+  // catches. Only for the dates this page still covers, so fixed-URL feeds don't pile up
+  // past (or cancelled) events forever.
+  const [earlier] = await db.query<{ events: ExtractedEvent[] }>("select events from source_pages where url = $1", [
+    page.url,
+  ]);
+  const covered = new Set(page.dates);
   const foundTokens = found.map((e) => titleTokens(e.title));
   const events = [
     ...found,
     ...(earlier?.events ?? []).filter((old) => {
+      const start = Date.parse(old.start);
+      if (!Number.isFinite(start) || !covered.has(localDate(new Date(start)))) return false;
       const t = titleTokens(old.title);
       return !foundTokens.some((f) => similar(f, t));
     }),
@@ -156,7 +173,8 @@ async function extractPage(
 export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummary> {
   const db = await getDb();
   const now = new Date();
-  const dates = Array.from({ length: DAYS }, (_, i) => localDate(new Date(now.getTime() + i * 24 * 3600_000)));
+  const days = env.eventsDays();
+  const dates = Array.from({ length: days }, (_, i) => addDays(localDate(now), i));
   const today = dates[0];
   const summary: IngestSummary = {
     ts: now.toISOString(),
@@ -210,7 +228,7 @@ export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummar
   const existing = await db.query<EventRow>(
     `select id, title, start_at, end_at, all_day, venue, address, neighborhood, url, price, category, interest, why, sources
      from events where merged_into is null and start_at > $1::timestamptz - interval '1 day' and start_at < $1::timestamptz + make_interval(days => $2)`,
-    [now, DAYS + 1],
+    [now, days + 1],
   );
   const pool = existing.map((row) => ({
     row: { ...row, start_at: new Date(row.start_at).toISOString() },
@@ -275,8 +293,23 @@ export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummar
     `insert into events (id, title, start_at, end_at, all_day, venue, address, neighborhood, url, price, category,
                          interest, why, sources, source_count, first_seen, last_seen)`,
     dirty.map((r) => [
-      r.id, r.title, r.start_at, r.end_at, r.all_day, r.venue, r.address, r.neighborhood, r.url, r.price, r.category,
-      r.interest, r.why, JSON.stringify(r.sources), new Set(r.sources.map((s) => s.source)).size, now, now,
+      r.id,
+      r.title,
+      r.start_at,
+      r.end_at,
+      r.all_day,
+      r.venue,
+      r.address,
+      r.neighborhood,
+      r.url,
+      r.price,
+      r.category,
+      r.interest,
+      r.why,
+      JSON.stringify(r.sources),
+      new Set(r.sources.map((s) => s.source)).size,
+      now,
+      now,
     ]),
     `on conflict (id) do update set title = excluded.title, start_at = excluded.start_at, end_at = excluded.end_at,
        all_day = excluded.all_day, venue = excluded.venue, address = excluded.address, neighborhood = excluded.neighborhood,
@@ -331,23 +364,34 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
 
   const results = await mapLimit(dates, 4, async (date) => {
     // Today's events that have already started can't be recommended, so they aren't offered.
-    const rows = await db.query<EventRow & { source_count: number }>(
-      `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
+    const rows = await db
+      .query<EventRow & { source_count: number }>(
+        `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
        from events
        where merged_into is null
          and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
          and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
          and (all_day or start_at > $2)
        order by interest desc nulls last limit 250`,
-      [date, now],
-    ).then((all) => all.filter((r) => !disliked.has(r.id) && !taste.muted.has(r.category ?? "other")));
+        [date, now],
+      )
+      .then((all) => all.filter((r) => !disliked.has(r.id) && !taste.muted.has(r.category ?? "other")));
     if (!rows.length) return { rows, result: null };
     const day = longDay(date);
     const context = [nowLine, `Day to curate: ${day}${date === dates[0] ? " (today)" : ""}`, weatherLine, taste.text]
       .filter(Boolean)
       .join("\n");
     const lines = rows.map((r) =>
-      [r.id, r.all_day ? "all day" : bostonTime(r.start_at), r.title, r.venue ?? "?", r.category, r.price, r.source_count, r.interest].join(" | "),
+      [
+        r.id,
+        r.all_day ? "all day" : bostonTime(r.start_at),
+        r.title,
+        r.venue ?? "?",
+        r.category,
+        r.price,
+        r.source_count,
+        r.interest,
+      ].join(" | "),
     );
     try {
       return { rows, result: await curateEvents(lines, context, summary.usage) };
@@ -368,6 +412,8 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
       [dates[i]],
     );
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // A pick may name a duplicate that was just merged away; follow it to the kept event.
+    const mergedInto = new Map<string, string>();
     for (const group of result.duplicates) {
       const keep = byId.get(group.keep);
       if (!keep) continue;
@@ -376,6 +422,7 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
         if (!drop || id === keep.id) continue;
         for (const s of drop.sources) if (!keep.sources.some((k) => k.url === s.url)) keep.sources.push(s);
         await db.query("update events set merged_into = $2 where id = $1", [id, keep.id]);
+        mergedInto.set(id, keep.id);
         summary.merged++;
       }
       await db.query("update events set sources = $2::text::jsonb, source_count = $3 where id = $1", [
@@ -385,9 +432,12 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
       ]);
     }
     let rank = 0;
+    const picked = new Set<string>();
     for (const p of result.picks.slice(0, 5)) {
-      if (!byId.has(p.id)) continue;
-      await db.query("update events set pick_rank = $2, pick_why = $3 where id = $1", [p.id, ++rank, p.why]);
+      const id = mergedInto.get(p.id) ?? p.id;
+      if (!byId.has(id) || picked.has(id)) continue;
+      picked.add(id);
+      await db.query("update events set pick_rank = $2, pick_why = $3 where id = $1", [id, ++rank, p.why]);
       summary.picks++;
     }
   }

@@ -38,3 +38,8 @@ test("chunks split on line boundaries under the size limit", () => {
   for (const p of parts) assert.ok(p.length <= 230);
   assert.equal(parts.join("").trim(), text);
 });
+
+test("malformed numeric entities are left as text instead of failing the page", () => {
+  const { text } = htmlToText("<p>A &#99999999; B &#x110000; C &#65; D &#xD800;</p>", "https://x.example/");
+  assert.equal(text, "A &#99999999; B &#x110000; C A D &#xD800;");
+});

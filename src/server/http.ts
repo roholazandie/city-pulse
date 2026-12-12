@@ -50,16 +50,20 @@ const isPoint = (lat: number, lon: number) =>
 
 /** `lat` and `lon` query parameters, only when both are present and valid. */
 export function pointFromQuery(params: URLSearchParams): Point | null {
-  if (!params.has("lat") || !params.has("lon")) return null;
-  const lat = Number(params.get("lat"));
-  const lon = Number(params.get("lon"));
+  const rawLat = params.get("lat")?.trim();
+  const rawLon = params.get("lon")?.trim();
+  if (!rawLat || !rawLon) return null;
+  const lat = Number(rawLat);
+  const lon = Number(rawLon);
   return isPoint(lat, lon) ? { lat, lon } : null;
 }
 
 /** A "lat,lon" string. */
 export function pointFromString(value: string | null): Point | null {
-  const [lat, lon] = (value ?? "").split(",").map(Number);
-  return value && isPoint(lat, lon) ? { lat, lon } : null;
+  const parts = (value ?? "").split(",").map((p) => p.trim());
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [lat, lon] = parts.map(Number);
+  return isPoint(lat, lon) ? { lat, lon } : null;
 }
 
 /** Numeric lat/lon fields of a JSON body. */

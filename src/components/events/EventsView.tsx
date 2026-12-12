@@ -1,7 +1,10 @@
 "use client";
 
+import { localDate } from "@/shared/geo";
+import { addDays } from "@/shared/time";
+
 import { useEffect, useState } from "react";
-import { CACHED, fetchEvents } from "@/client/api";
+import { CACHED, fetchEvents, getJson, postJson } from "@/client/api";
 import { CATEGORY_LABEL } from "@/client/categories";
 import { deviceId } from "@/client/device";
 import { ago } from "@/client/format";
@@ -15,22 +18,26 @@ export const EVENT_DAYS = 7;
 
 /** The next few Boston-local dates as YYYY-MM-DD with weekday and day-of-month labels. */
 export function upcomingDays(): { date: string; weekday: string; day: string; long: string }[] {
-  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...opts }).format(d);
+  // Noon UTC on each calendar date formats as that same date in Boston.
+  const fmt = (date: string, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...opts }).format(new Date(`${date}T12:00:00Z`));
+  const today = localDate(new Date());
   return Array.from({ length: EVENT_DAYS }, (_, i) => {
-    const d = new Date(Date.now() + i * 24 * 3600_000);
+    const date = addDays(today, i);
     return {
-      date: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d),
-      weekday: i === 0 ? "Today" : fmt(d, { weekday: "short" }),
-      day: fmt(d, { day: "numeric" }),
-      long: i === 0 ? "Today" : i === 1 ? "Tomorrow" : fmt(d, { weekday: "long", month: "short", day: "numeric" }),
+      date,
+      weekday: i === 0 ? "Today" : fmt(date, { weekday: "short" }),
+      day: fmt(date, { day: "numeric" }),
+      long: i === 0 ? "Today" : i === 1 ? "Tomorrow" : fmt(date, { weekday: "long", month: "short", day: "numeric" }),
     };
   });
 }
 
 export function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null }) {
   const days = upcomingDays();
-  const [date, setDate] = useState(days[0].date);
+  const [chosen, setDate] = useState(days[0].date);
+  // An app left open past midnight would otherwise keep showing yesterday.
+  const date = days.some((d) => d.date === chosen) ? chosen : days[0].date;
   const [loaded, setLoaded] = useState<{ key: string; events: PulseEvent[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
@@ -41,29 +48,20 @@ export function EventsView({ here, updatedAt }: { here: Here; updatedAt: string 
   const [tuning, setTuning] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/saved?device=${deviceId()}`)
-      .then((r) => r.json())
-      .then(
-        (j: { ids?: string[] }) => setSaved(new Set(j.ids ?? [])),
-        () => {},
-      );
-    fetch(`/api/taste?device=${deviceId()}`)
-      .then((r) => r.json())
-      .then(
-        (j: { votes?: Record<string, number>; muted?: string[] }) => {
-          setVotes(j.votes ?? {});
-          setMuted(j.muted ?? []);
-        },
-        () => {},
-      );
+    getJson<{ ids: string[] }>(`/api/saved?device=${deviceId()}`).then(
+      (j) => setSaved(new Set(j.ids)),
+      () => {},
+    );
+    getJson<{ votes: Record<string, number>; muted: string[] }>(`/api/taste?device=${deviceId()}`).then(
+      (j) => {
+        setVotes(j.votes);
+        setMuted(j.muted);
+      },
+      () => {},
+    );
   }, []);
 
-  const postTaste = (body: object) =>
-    fetch("/api/taste", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ device: deviceId(), ...body }),
-    }).catch(() => {});
+  const postTaste = (body: object) => postJson("/api/taste", { device: deviceId(), ...body }).catch(() => {});
 
   const castVote = (id: string, value: 1 | -1) => {
     const next = votes[id] === value ? 0 : value;
@@ -85,11 +83,7 @@ export function EventsView({ here, updatedAt }: { here: Here; updatedAt: string 
       else next.delete(id);
       return next;
     });
-    fetch("/api/saved", {
-      method: on ? "POST" : "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ device: deviceId(), eventId: id }),
-    }).catch(() => {});
+    postJson("/api/saved", { device: deviceId(), eventId: id }, on ? "POST" : "DELETE").catch(() => {});
   };
   const actions = { here, saved, toggleSave, votes, castVote };
 

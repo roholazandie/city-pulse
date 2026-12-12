@@ -3,6 +3,8 @@ import { env } from "@/server/env";
 import { BOSTON } from "@/shared/geo";
 import { decode, htmlToText, jsonLdEvents } from "@/server/ingest/html";
 
+const LOCALIST_MAX_PAGES = 5;
+
 export const USER_AGENT = "BostonPulse/1.0 (personal event digest; +https://boston-pulse.vercel.app)";
 
 export interface Page {
@@ -68,22 +70,18 @@ const line = (parts: unknown[]) =>
 
 /** Localist (MIT, Northeastern): one line per occurrence. */
 async function readLocalist(page: Page): Promise<PageContent> {
-  const json = await getJson(page.url);
   const lines: string[] = [];
-  for (const { event: e } of json.events ?? []) {
-    for (const { event_instance: i } of e.event_instances ?? []) {
-      lines.push(
-        line([
-          e.title,
-          i.start,
-          i.end,
-          e.location_name,
-          e.address,
-          e.localist_url,
-          (e.description_text ?? "").slice(0, 160),
-        ]),
-      );
+  // Busy weeks run past one page of 100; follow the pages (a few at most).
+  for (let n = 1; n <= LOCALIST_MAX_PAGES; n++) {
+    const json = await getJson(`${page.url}&page=${n}`);
+    for (const { event: e } of json.events ?? []) {
+      for (const { event_instance: i } of e.event_instances ?? []) {
+        lines.push(
+          line([e.title, i.start, i.end, e.location_name, e.address, e.localist_url, (e.description_text ?? "").slice(0, 160)]),
+        );
+      }
     }
+    if (n >= (json.page?.total ?? 1)) break;
   }
   return { text: lines.join("\n"), links: [] };
 }
@@ -148,7 +146,10 @@ export async function readTicketmaster(): Promise<PageContent | null> {
     size: "200",
     sort: "date,asc",
   });
-  const res = await fetch(`https://app.ticketmaster.com/discovery/v2/events.json?${params}`, { cache: "no-store" });
+  const res = await fetch(`https://app.ticketmaster.com/discovery/v2/events.json?${params}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
   if (!res.ok) throw new Error(`Ticketmaster ${res.status}`);
   const json = await res.json();
   type TmEvent = {

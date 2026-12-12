@@ -24,6 +24,8 @@ test("a location needs both coordinates", () => {
   assert.deepEqual(pointFromQuery(new URLSearchParams("lat=42.36&lon=-71.06")), { lat: 42.36, lon: -71.06 });
   assert.equal(pointFromQuery(new URLSearchParams("lat=42.36")), null);
   assert.equal(pointFromQuery(new URLSearchParams("lat=420&lon=0")), null);
+  assert.equal(pointFromQuery(new URLSearchParams("lat=&lon=")), null, "empty values aren't (0,0)");
+  assert.equal(pointFromString(","), null);
   assert.deepEqual(pointFromString("42.36,-71.06"), { lat: 42.36, lon: -71.06 });
   assert.equal(pointFromString("42.36"), null);
   assert.equal(pointFromString(null), null);

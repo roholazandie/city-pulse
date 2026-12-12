@@ -225,6 +225,12 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
        on conflict (key) do nothing`,
     ],
   },
+  {
+    id: 5,
+    name: "complete snapshots",
+    // A snapshot whose bike or vehicle feed failed has no cell rows; the app skips those.
+    statements: [`alter table collections add column if not exists complete boolean not null default true`],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

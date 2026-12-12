@@ -24,6 +24,14 @@ export interface PulseEvent {
 
 const COLUMNS = `id, title, start_at, end_at, all_day, venue, address, neighborhood, lat, lon, url, price, category, interest, why,
                  pick_why, sources, pick_rank`;
+/**
+ * When an event is over: its end time, or the end of its Boston day for all-day events,
+ * or three hours after it starts when no end is listed.
+ */
+export const ENDS_AT = `coalesce(end_at, case when all_day
+  then (((start_at at time zone 'America/New_York')::date + 1)::timestamp at time zone 'America/New_York')
+  else start_at + interval '3 hours' end)`;
+
 const ORDER = "order by pick_rank asc nulls last, interest desc nulls last, start_at";
 
 /** Events that are on now or start within the next ~30 hours, editor's picks first. */
@@ -31,7 +39,7 @@ export async function upcomingEvents(db: Db, now: Date): Promise<PulseEvent[]> {
   const rows = await db.query<Record<string, never>>(
     `select ${COLUMNS} from events
      where merged_into is null
-       and coalesce(end_at, start_at + interval '3 hours') > $1
+       and ${ENDS_AT} > $1
        and start_at < $1::timestamptz + interval '30 hours'
      ${ORDER} limit 200`,
     [now],
@@ -46,7 +54,7 @@ export async function eventsOn(db: Db, date: string, now: Date): Promise<PulseEv
      where merged_into is null
        and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
        and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
-       and coalesce(end_at, start_at + interval '3 hours') > $2
+       and ${ENDS_AT} > $2
      ${ORDER} limit 300`,
     [date, now],
   );

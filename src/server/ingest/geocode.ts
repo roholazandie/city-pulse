@@ -15,7 +15,11 @@ const SUGGESTED = STRATEGY + 1;
 type Point = { lat: number; lon: number };
 
 export function venueKey(venue: string | null, address: string | null): string | null {
-  const v = (address || venue || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const v = (address || venue || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return v || null;
 }
 
@@ -71,7 +75,8 @@ async function photon(q: string): Promise<Point | null> {
   return { lat: hit.geometry.coordinates[1], lon: hit.geometry.coordinates[0] };
 }
 
-const GENERIC = /^(boston|cambridge|somerville|online|virtual|tba|tbd|various( locations)?|multiple locations|see website)$/i;
+const GENERIC =
+  /^(boston|cambridge|somerville|online|virtual|tba|tbd|various( locations)?|multiple locations|see website)$/i;
 
 /** "Shubert Theatre at the Boch Center" → itself, "Shubert Theatre", "Boch Center"; also dash/comma segments. */
 export function nameVariants(venue: string): string[] {
@@ -84,13 +89,28 @@ export function nameVariants(venue: string): string[] {
   return (full ? [full, ...parts.sort((a, b) => b.length - a.length)] : []).slice(0, 4);
 }
 
-async function locate(address: string | null, venue: string | null): Promise<Point | null> {
-  if (address) {
-    const p = (await nominatim(`${address}, MA`).catch(() => null)) ?? (await photon(address).catch(() => null));
-    if (p) return p;
-  }
-  for (const v of venue ? nameVariants(venue) : []) {
-    const p = await photon(v).catch(() => null);
+/** The worst case for one more lookup: waiting for the rate limit, then a full timeout. */
+const LOOKUP_WORST_MS = SPACING_MS + LOOKUP_TIMEOUT_MS;
+
+/**
+ * Tries each way of finding a venue until one works. Returns null when nothing matched, or
+ * undefined when it ran out of time first (so the venue isn't wrongly recorded as unknown).
+ */
+async function locate(
+  address: string | null,
+  venue: string | null,
+  deadline: number,
+): Promise<Point | null | undefined> {
+  const tries: (() => Promise<Point | null>)[] = [];
+  if (address)
+    tries.push(
+      () => nominatim(`${address}, MA`),
+      () => photon(address),
+    );
+  for (const v of venue ? nameVariants(venue) : []) tries.push(() => photon(v));
+  for (const attempt of tries) {
+    if (Date.now() + LOOKUP_WORST_MS > deadline) return undefined;
+    const p = await attempt().catch(() => null);
     if (p) return p;
   }
   return null;
@@ -111,16 +131,20 @@ interface VenueRow {
  */
 export async function geocodeEvents(db: Db, budgetMs: number): Promise<{ looked: number; located: number }> {
   const deadline = Date.now() + budgetMs;
-  const rows = await db.query<{ id: string; venue: string | null; address: string | null; neighborhood: string | null }>(
+  const rows = await db.query<{
+    id: string;
+    venue: string | null;
+    address: string | null;
+    neighborhood: string | null;
+  }>(
     `select id, venue, address, neighborhood from events
      where lat is null and merged_into is null and start_at > now() - interval '1 day'
      order by pick_rank asc nulls last, start_at`,
   );
-  const venues = new Map(
-    (await db.query<VenueRow>("select key, lat, lon, found, attempt, suggested from venues")).map((v) => [v.key, v]),
-  );
-
-  const byKey = new Map<string, { ids: string[]; venue: string | null; address: string | null; neighborhood: string | null }>();
+  const byKey = new Map<
+    string,
+    { ids: string[]; venue: string | null; address: string | null; neighborhood: string | null }
+  >();
   for (const r of rows) {
     const key = venueKey(r.venue, r.address);
     if (!key) continue;
@@ -129,14 +153,29 @@ export async function geocodeEvents(db: Db, budgetMs: number): Promise<{ looked:
     byKey.set(key, g);
   }
 
+  const venues = new Map(
+    (
+      await db.query<VenueRow>(
+        "select key, lat, lon, found, attempt, suggested from venues where key = any($1::text[])",
+        [pgArray([...byKey.keys()])],
+      )
+    ).map((v) => [v.key, v]),
+  );
+
   let looked = 0;
+  // Once time runs out, stop looking up new venues but keep applying the ones already known.
+  let outOfTime = false;
   let located = 0;
   for (const [key, g] of byKey) {
     let v = venues.get(key);
     const retry = !v || (!v.found && (v.attempt < STRATEGY || (v.suggested && v.attempt < SUGGESTED)));
-    if (retry && Date.now() < deadline) {
+    if (retry && !outOfTime && Date.now() + LOOKUP_WORST_MS < deadline) {
       const useSuggestion = !!v?.suggested && v.attempt >= STRATEGY;
-      const p = useSuggestion ? await locate(v!.suggested, null) : await locate(g.address, g.venue);
+      const p = useSuggestion ? await locate(v!.suggested, null, deadline) : await locate(g.address, g.venue, deadline);
+      if (p === undefined) {
+        outOfTime = true;
+        continue;
+      }
       looked++;
       v = {
         key,

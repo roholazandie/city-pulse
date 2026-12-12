@@ -1,6 +1,7 @@
 import { getDb } from "@/server/db/client";
 import { makePlan, MOODS, PlanError, type Mood } from "@/server/events/plan";
 import { badRequest, isDevice, pointFromBody, readJson, serverError } from "@/server/http";
+import { isIsoDate } from "@/shared/time";
 
 export const maxDuration = 60;
 
@@ -8,7 +9,7 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   const b = await readJson<{ device: string; date: string; lat: number; lon: number; mood: string }>(request);
   if (!isDevice(b.device)) return badRequest("invalid device");
-  if (b.date != null && !/^\d{4}-\d{2}-\d{2}$/.test(b.date)) return badRequest("date must be YYYY-MM-DD");
+  if (b.date != null && !isIsoDate(b.date)) return badRequest("date must be a real date as YYYY-MM-DD");
   const mood = (MOODS as readonly unknown[]).includes(b.mood) ? (b.mood as Mood) : null;
   try {
     return Response.json(

@@ -1,3 +1,4 @@
+import { walkMinutesForKm } from "@/shared/geo";
 import { bostonTime } from "@/shared/time";
 
 export function ago(iso: string | null): string {
@@ -6,8 +7,9 @@ export function ago(iso: string | null): string {
   return min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
 }
 
+/** "12 min walk", using the same estimate as directions and plans. */
 export function walk(km: number): string {
-  const min = Math.round((km / 5) * 60);
+  const min = walkMinutesForKm(km);
   return km < 0.1 ? "right here" : min < 60 ? `${min} min walk` : `${(min / 60).toFixed(1)} h walk`;
 }
 

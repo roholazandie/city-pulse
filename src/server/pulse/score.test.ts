@@ -92,3 +92,10 @@ test("ranking favors nearby surges, and neighbors with the same place name merge
   assert.equal(ranked[0].id, close.id);
   assert.deepEqual(ranked[0].reasons, ["close", "twin"]);
 });
+
+test("an alert without a parsed reason reads as a plain phrase, never an id", () => {
+  const surges: Surge[] = [];
+  addAlertSurges(surges, [alert({ id: "612345", label: null, cause: "POLICE_ACTIVITY" })]);
+  assert.equal(surges[0].reasons[0], "MBTA changed service nearby");
+  assert.doesNotMatch(surges[0].reasons[0], /612345/);
+});

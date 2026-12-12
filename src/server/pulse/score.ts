@@ -131,8 +131,12 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
   return { fill, zFill, surge: kind ? { kind, score, confidence: "baseline", reasons } : null };
 }
 
-const reasonFor = (a: AlertRow, label: string) =>
-  a.cause === "ROAD_EVENT" ? `Road closed for ${label}` : `MBTA changed service for ${label}`;
+/** Why the alert matters, in words; alerts without a parsed reason get a plain phrase, never an id. */
+const reasonFor = (a: AlertRow) => {
+  const road = a.cause === "ROAD_EVENT";
+  if (!a.label) return road ? "Road closed nearby" : "MBTA changed service nearby";
+  return road ? `Road closed for ${a.label}` : `MBTA changed service for ${a.label}`;
+};
 
 /**
  * Event alerts (MBTA detours, event road closures) grouped by what they're for. Each group
@@ -144,7 +148,7 @@ export function addAlertSurges(surges: Surge[], alerts: AlertRow[]): void {
     const key = a.label ?? a.id;
     byLabel.set(key, [...(byLabel.get(key) ?? []), a]);
   }
-  for (const [label, group] of byLabel) {
+  for (const [key, group] of byLabel) {
     const lat = group.reduce((n, a) => n + a.lat, 0) / group.length;
     const lon = group.reduce((n, a) => n + a.lon, 0) / group.length;
     const details = group.map((a) => ({
@@ -156,17 +160,17 @@ export function addAlertSurges(surges: Surge[], alerts: AlertRow[]): void {
     if (near) {
       near.alerts.push(...details);
       near.score += 1;
-      near.reasons.push(reasonFor(group[0], label));
+      near.reasons.push(reasonFor(group[0]));
     } else {
       surges.push({
-        id: `alert:${label}`,
+        id: `alert:${key}`,
         kind: "event",
         place: placeName({ lat, lon }),
         lat,
         lon,
         score: 3 + Math.max(...group.map((a) => a.severity)) / 5,
         confidence: "alert",
-        reasons: [reasonFor(group[0], label)],
+        reasons: [reasonFor(group[0])],
         alerts: details,
         events: [],
       });

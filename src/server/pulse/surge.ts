@@ -3,7 +3,7 @@ import { getDb, pgArray } from "@/server/db/client";
 import { upcomingEvents, type PulseEvent } from "@/server/events/store";
 import { fetchWeather, type Weather } from "@/server/feeds/weather";
 import { readBaselines } from "@/server/pulse/baseline";
-import { collect, readHistory } from "@/server/pulse/collect";
+import { collect, latestComplete, readHistory } from "@/server/pulse/collect";
 import {
   addAlertSurges,
   cellSurge,
@@ -61,11 +61,12 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   const db = await getDb();
   const errors: string[] = [];
 
-  let [{ ts: latest }] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
-  if (!latest || Date.now() - new Date(latest).getTime() > STALE_MS) {
+  // Only snapshots with bike and transit data count; a failed feed shouldn't blank the screen.
+  let latest = await latestComplete(db);
+  if (!latest || Date.now() - latest.getTime() > STALE_MS) {
     const res = await collect().catch((err) => ({ errors: [String(err)] }));
     errors.push(...res.errors);
-    [{ ts: latest }] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
+    latest = await latestComplete(db);
   }
 
   const [weather, events, [ingest], history] = await Promise.all([

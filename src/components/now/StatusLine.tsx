@@ -14,7 +14,7 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
   const learning = pulse.history.days < BASELINE_DAYS;
   const parts = [
     weather && `${weather.temperature}° ${weather.short.toLowerCase()}`,
-    pulse.city && `${pulse.city.trafficAlerts} buses delayed`,
+    pulse.city && `${pulse.city.trafficAlerts} traffic delays`,
     pulse.city?.roadJams != null && `${pulse.city.roadJams} road jams`,
     `updated ${ago(pulse.collectedAt)}`,
   ].filter(Boolean);
@@ -34,8 +34,9 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
           {weather && <p>{weather.detail}</p>}
           {pulse.city && (
             <p>
-              {pulse.city.trafficAlerts} bus routes are running late, {pulse.city.delayMinutes} minutes in total
-              {pulse.city.delayZ != null && `, ${describeZ(pulse.city.delayZ)}`}.
+              The MBTA reports {pulse.city.trafficAlerts} {pulse.city.trafficAlerts === 1 ? "delay" : "delays"} caused by
+              traffic. Across all its delay alerts, riders are losing about {pulse.city.delayMinutes} minutes
+              {pulse.city.delayZ != null && ` (${describeZ(pulse.city.delayZ)})`}.
             </p>
           )}
           {pulse.city?.roadJams != null && (

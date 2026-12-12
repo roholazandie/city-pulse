@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getJson, postJson } from "@/client/api";
 import { deviceId } from "@/client/device";
 
 type Here = { lat: number; lon: number } | null;
@@ -19,15 +20,8 @@ function base64UrlToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-async function save(sub: PushSubscription, extra: Partial<Prefs> & { lat?: number; lon?: number }): Promise<Prefs> {
-  const res = await fetch("/api/push", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ subscription: sub.toJSON(), device: deviceId(), ...extra }),
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error ?? res.statusText);
-  return json;
+function save(sub: PushSubscription, extra: Partial<Prefs> & { lat?: number; lon?: number }): Promise<Prefs> {
+  return postJson<Prefs>("/api/push", { subscription: sub.toJSON(), device: deviceId(), ...extra });
 }
 
 async function detect(): Promise<Status> {
@@ -72,7 +66,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
     try {
       await fn();
     } catch (err) {
-      setNote(String(err));
+      setNote(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -84,9 +78,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
         setNote("Notifications are blocked. Allow them for Boston Pulse in Settings → Notifications.");
         return;
       }
-      const keyRes = await fetch("/api/push");
-      const { publicKey, error } = await keyRes.json();
-      if (!publicKey) throw new Error(error ?? "push is not configured");
+      const { publicKey } = await getJson<{ publicKey: string }>("/api/push");
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
@@ -94,20 +86,12 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
       });
       const prefs = await save(sub, here ?? {});
       setStatus({ kind: "on", sub, prefs });
-      await fetch("/api/push/test", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      });
+      await postJson("/api/push/test", { endpoint: sub.endpoint }).catch(() => {});
     });
 
   const disable = (sub: PushSubscription) =>
     run(async () => {
-      await fetch("/api/push", {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      });
+      await postJson("/api/push", { endpoint: sub.endpoint }, "DELETE");
       await sub.unsubscribe();
       setStatus({ kind: "off" });
     });
@@ -120,12 +104,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
 
   const test = (sub: PushSubscription) =>
     run(async () => {
-      const res = await fetch("/api/push/test", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+      await postJson("/api/push/test", { endpoint: sub.endpoint });
       setNote("Test sent.");
     });
 

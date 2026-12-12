@@ -15,7 +15,11 @@ export const env = {
   cronSecret: () => read("CRON_SECRET"),
   anthropicKey: () => read("ANTHROPIC_API_KEY"),
   eventsModel: () => read("EVENTS_MODEL") ?? "claude-haiku-4-5",
-  eventsDays: () => Number(read("EVENTS_DAYS") ?? 7),
+  /** Days of events to gather (1-14; anything else falls back to 7). */
+  eventsDays: () => {
+    const n = Number(read("EVENTS_DAYS") ?? 7);
+    return Number.isInteger(n) && n >= 1 && n <= 14 ? n : 7;
+  },
   mbtaKey: () => read("MBTA_API_KEY"),
   tomtomKey: () => read("TOMTOM_API_KEY"),
   ticketmasterKey: () => read("TICKETMASTER_API_KEY"),

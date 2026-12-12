@@ -21,6 +21,18 @@ export function longDay(date: string): string {
   });
 }
 
+/** A YYYY-MM-DD date `n` calendar days later (never skips or repeats a day across DST). */
+export function addDays(date: string, n: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** True for a real calendar date in YYYY-MM-DD form (so 2026-02-31 is rejected). */
+export function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return addDays(value, 0) === value;
+}
+
 /** Hour of the day (0-23) in Boston. */
 export function bostonHour(when: Date): number {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(when));

@@ -1,8 +1,7 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import type { Db } from "@/server/db/client";
 import { eventsOn } from "@/server/events/store";
-import { sendOnce, subscribers, type Subscriber } from "@/server/notify/push";
+import { sendOnce, subscribers, subscriptionKey, type Subscriber } from "@/server/notify/push";
 import type { Pulse, Surge } from "@/server/pulse/surge";
 import { distanceKm, localDate } from "@/shared/geo";
 import { bostonHour, bostonTime } from "@/shared/time";
@@ -24,8 +23,7 @@ const KIND_TITLE: Record<Surge["kind"], string> = {
   busy: "Busy",
 };
 
-/** A short, stable id for a subscription, used in send-once keys. */
-const subKey = (s: Subscriber) => createHash("sha1").update(s.endpoint).digest("hex").slice(0, 12);
+const subKey = (s: Subscriber) => subscriptionKey(s.endpoint);
 
 export const isQuietHour = (at: Date) => {
   const hour = bostonHour(at);

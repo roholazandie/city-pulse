@@ -71,9 +71,14 @@ const WALK_KMH = 4.8;
 // Streets aren't straight lines; scale the crow-flies distance to a rough walking distance.
 const DETOUR = 1.3;
 
+/** Estimated walking minutes for a straight-line distance (at least 1). */
+export function walkMinutesForKm(km: number): number {
+  return Math.max(1, Math.round(((km * DETOUR) / WALK_KMH) * 60));
+}
+
 /** Estimated walking minutes between two points (at least 1). */
 export function walkMinutes(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  return Math.max(1, Math.round(((distanceKm(a, b) * DETOUR) / WALK_KMH) * 60));
+  return walkMinutesForKm(distanceKm(a, b));
 }
 
 export function placeName(p: { lat: number; lon: number }): string {

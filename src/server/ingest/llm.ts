@@ -5,11 +5,11 @@ import { z } from "zod";
 
 import { env } from "@/server/env";
 
-const MODEL = env.eventsModel();
+
 // Server-side refusal fallback; only these models accept the "default" form.
 const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 // Haiku 4.5 rejects the effort parameter.
-const SUPPORTS_EFFORT = !MODEL.startsWith("claude-haiku");
+const supportsEffort = (model: string) => !model.startsWith("claude-haiku");
 
 let client: Anthropic | undefined;
 const anthropic = () => (client ??= new Anthropic());
@@ -130,13 +130,14 @@ async function parse<T extends z.ZodType>(
   effort: "low" | "medium",
   usage: Usage,
 ): Promise<z.infer<T>> {
+  const model = env.eventsModel();
   const res = await anthropic().beta.messages.parse({
-    model: MODEL,
+    model,
     max_tokens: 16000,
     system,
     messages: [{ role: "user", content: user }],
-    output_config: { format: betaZodOutputFormat(schema), ...(SUPPORTS_EFFORT ? { effort } : {}) },
-    ...(FALLBACK_MODELS.has(MODEL) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+    output_config: { format: betaZodOutputFormat(schema), ...(supportsEffort(model) ? { effort } : {}) },
+    ...(FALLBACK_MODELS.has(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
   });
   usage.calls += 1;
   usage.input += res.usage.input_tokens;

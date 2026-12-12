@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { fetchPlan } from "@/client/api";
-import { setPlan, showPlanOnMap } from "@/client/planStore";
+import { setPlan, showPlanOnMap, usePlan } from "@/client/planStore";
 import { useTab } from "@/client/useTab";
 import { time } from "@/client/format";
 import { LogoMark } from "@/components/Logo";
@@ -17,9 +17,10 @@ export type MoodId = keyof typeof MOOD_LABEL;
 export function PlanCard({ date, label, ...actions }: { date: string; label: string } & RowActions) {
   const [, setTab] = useTab();
   const [mood, setMood] = useState<MoodId | null>(null);
-  const [state, setState] = useState<
-    { kind: "idle" } | { kind: "loading" } | { kind: "plan"; plan: Plan } | { kind: "error"; message: string }
-  >({
+  // The plan itself lives in the shared store, so this card and the map always agree.
+  const stored = usePlan().plan;
+  const current = stored?.date === date ? stored : null;
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string }>({
     kind: "idle",
   });
 
@@ -27,16 +28,16 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
     setState({ kind: "loading" });
     fetchPlan(date, actions.here, mood).then(
       (plan) => {
-        setState({ kind: "plan", plan });
+        setState({ kind: "idle" });
         setPlan(plan);
       },
-      (err) => setState({ kind: "error", message: String(err instanceof Error ? err.message : err) }),
+      (err) => setState({ kind: "error", message: err instanceof Error ? err.message : String(err) }),
     );
   };
 
   const evening =
     label === "Today" ? "tonight" : label === "Tomorrow" ? "tomorrow night" : `${label.split(",")[0]} night`;
-  if (state.kind !== "plan") {
+  if (!current || state.kind === "loading") {
     return (
       <section className="mt-4 rounded-2xl bg-harbor p-4 text-white">
         <div className="flex items-start justify-between gap-3">
@@ -72,7 +73,7 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
     );
   }
 
-  const { plan } = state;
+  const plan: Plan = current;
   const allSaved = plan.stops.every((s) => actions.saved.has(s.event.id));
   return (
     <section className="mt-4 rounded-2xl bg-surface p-4">
@@ -83,7 +84,6 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
         </div>
         <button
           onClick={() => {
-            setState({ kind: "idle" });
             setPlan(null);
           }}
           className="shrink-0 text-[13px] font-medium text-muted"

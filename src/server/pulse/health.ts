@@ -1,8 +1,8 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import type { Db } from "@/server/db/client";
 import { missingProductionSettings } from "@/server/env";
-import { sendOnce, subscribers } from "@/server/notify/push";
+import { sendOnce, subscribers, subscriptionKey } from "@/server/notify/push";
+import { latestComplete } from "@/server/pulse/collect";
 import { localDate } from "@/shared/geo";
 
 // GitHub's scheduler can run a few minutes late, so allow some slack.
@@ -22,19 +22,27 @@ export async function checkHealth(db: Db): Promise<Problem[]> {
   if (missing.length) problems.push({ code: "settings-missing", message: `Missing settings: ${missing.join(", ")}.` });
   const now = Date.now();
 
-  const recent = await db.query<{ ts: Date; sources: { errors?: string[] } }>(
-    "select ts, sources from collections order by ts desc limit 3",
+  const recent = await db.query<{ ts: Date; complete: boolean; sources: { failed?: string[]; errors?: string[] } }>(
+    "select ts, complete, sources from collections order by ts desc limit 3",
   );
-  const last = recent[0] ? new Date(recent[0].ts).getTime() : null;
+  const lastComplete = await latestComplete(db);
+  const last = lastComplete?.getTime() ?? null;
   if (last == null || now - last > SNAPSHOT_STALE_MIN * 60_000) {
     const min = last == null ? null : Math.round((now - last) / 60_000);
-    const age = min == null ? "ever" : min < 120 ? `${min} min` : min < 2880 ? `${Math.round(min / 60)} hours` : `${Math.round(min / 1440)} days`;
-    problems.push({ code: "snapshots-stale", message: `No live snapshot in ${age}. Check the collect workflow on GitHub.` });
+    const age =
+      min == null ? "ever" : min < 120 ? `${min} min` : min < 2880 ? `${Math.round(min / 60)} hours` : `${Math.round(min / 1440)} days`;
+    problems.push({ code: "snapshots-stale", message: `No complete live snapshot in ${age}. Check the collect workflow on GitHub.` });
   }
-  // One flaky response is normal; the same source failing three times in a row isn't.
-  const failing = recent.length === 3 ? recent.map((r) => r.sources.errors ?? []).filter((e) => e.length) : [];
-  if (failing.length === 3) {
-    problems.push({ code: "sources-failing", message: `Live data sources keep failing: ${failing[0].join("; ").slice(0, 160)}` });
+  // One flaky response is normal; the same source failing three snapshots in a row isn't.
+  if (recent.length === 3) {
+    const stuck = (recent[0].sources.failed ?? []).filter((name) => recent.every((r) => r.sources.failed?.includes(name)));
+    if (stuck.length) {
+      const detail = (recent[0].sources.errors ?? []).filter((e) => stuck.some((n) => e.startsWith(`${n}:`)));
+      problems.push({
+        code: "sources-failing",
+        message: `${stuck.join(", ")} failed three snapshots in a row: ${detail.join("; ").slice(0, 140)}`,
+      });
+    }
   }
 
   const [ingest] = await db.query<{
@@ -69,8 +77,7 @@ export async function reportProblems(db: Db, problems: Problem[], now = new Date
   let sent = 0;
   for (const p of problems) {
     for (const sub of subs) {
-      const who = createHash("sha1").update(sub.endpoint).digest("hex").slice(0, 12);
-      const ok = await sendOnce(db, `health:${p.code}:${today}:${who}`, sub, {
+      const ok = await sendOnce(db, `health:${p.code}:${today}:${subscriptionKey(sub.endpoint)}`, sub, {
         title: "Boston Pulse needs attention",
         body: p.message,
         url: "/",
