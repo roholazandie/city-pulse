@@ -96,6 +96,7 @@ const SCHEMA = [
      ts timestamptz primary key,
      summary jsonb not null
    )`,
+  `alter table source_pages add column if not exists links jsonb`,
   // Repair rows written before jsonb params were cast (they were stored as JSON strings).
   `update events set sources = (sources #>> '{}')::jsonb where jsonb_typeof(sources) = 'string'`,
   `update source_pages set events = (events #>> '{}')::jsonb where jsonb_typeof(events) = 'string'`,

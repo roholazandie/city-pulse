@@ -80,6 +80,13 @@ function similar(a: Set<string>, b: Set<string>): boolean {
   return (union > 0 && both / union >= 0.6) || (small >= 3 && both === small);
 }
 
+function nearlySame(prev: string[] | null, next: string[]): boolean {
+  if (!prev || prev.length < 20 || next.length < 20) return false;
+  const before = new Set(prev);
+  const changed = next.filter((l) => !before.has(l)).length + prev.length - next.filter((l) => before.has(l)).length;
+  return changed <= Math.max(3, prev.length * 0.02);
+}
+
 /** Extract events from one page, reusing the last extraction when the page hasn't changed. */
 async function extractPage(
   db: Db,
@@ -87,15 +94,15 @@ async function extractPage(
   content: PageContent,
   usage: Usage,
 ): Promise<{ events: ExtractedEvent[]; cached: boolean }> {
-  // Listing pages rotate promo slots on every load, so fingerprint the set of linked
-  // events rather than the raw text; a max age still catches edits to existing events.
-  const fingerprint = content.links.length >= 20 ? [...new Set(content.links)].sort().join("\n") : content.text;
-  const hash = createHash("sha256").update(fingerprint).digest("hex");
-  const [prev] = await db.query<{ hash: string; events: ExtractedEvent[] }>(
-    `select hash, events from source_pages where url = $1 and fetched_at > now() - interval '${CACHE_MAX_AGE_HOURS} hours'`,
+  // Listing pages rotate promo slots on every load, so a page counts as unchanged when
+  // its set of linked events is nearly the same; a max age still catches edits.
+  const linkSet = [...new Set(content.links)].sort();
+  const hash = createHash("sha256").update(linkSet.length >= 20 ? linkSet.join("\n") : content.text).digest("hex");
+  const [prev] = await db.query<{ hash: string; links: string[] | null; events: ExtractedEvent[] }>(
+    `select hash, links, events from source_pages where url = $1 and fetched_at > now() - interval '${CACHE_MAX_AGE_HOURS} hours'`,
     [page.url],
   );
-  if (prev?.hash === hash) return { events: prev.events, cached: true };
+  if (prev && (prev.hash === hash || nearlySame(prev.links, linkSet))) return { events: prev.events, cached: true };
 
   const parts = chunk(content.text, CHUNK_CHARS);
   const results = await mapLimit(parts, LLM_CONCURRENCY, (part) =>
@@ -108,9 +115,9 @@ async function extractPage(
   };
   const events = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
   await db.query(
-    `insert into source_pages (url, source, hash, events, fetched_at) values ($1,$2,$3,$4::text::jsonb,now())
-     on conflict (url) do update set hash = $3, events = $4::text::jsonb, fetched_at = now()`,
-    [page.url, page.source, hash, JSON.stringify(events)],
+    `insert into source_pages (url, source, hash, events, links, fetched_at) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,now())
+     on conflict (url) do update set hash = $3, events = $4::text::jsonb, links = $5::text::jsonb, fetched_at = now()`,
+    [page.url, page.source, hash, JSON.stringify(events), JSON.stringify(linkSet)],
   );
   return { events, cached: false };
 }
