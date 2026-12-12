@@ -1,54 +1,100 @@
 @import "tailwindcss";
 
+/*
+ * Layout: a transit-board app. Compact sticky header with the Zakim-pulse mark,
+ * one column of scannable rows, and a bottom tab bar like a native iOS app.
+ * Palette: Boston granite and harbor navy, Freedom Trail brick as the accent,
+ * State House gold for picks, and the real MBTA line colors for surge kinds.
+ */
 :root {
-  --background: #f6f5f2;
+  --background: #edf0f3; /* granite */
   --surface: #ffffff;
-  --border: #e4e1da;
-  --foreground: #1b1d22;
-  --muted: #6b6f78;
-  --accent: #e8590c;
-  --arrivals: #e8590c;
-  --crowding: #d6336c;
-  --event: #7048e8;
-  --exodus: #1c7ed6;
-  --busy: #d9a400;
+  --surface-2: #e3e8ee;
+  --border: #d3dae2;
+  --foreground: #0f1b2a; /* harbor navy */
+  --muted: #5a6778;
+  --accent: #b03a25; /* Freedom Trail brick */
+  --accent-ink: #ffffff;
+  --gold: #a87c0c; /* State House dome */
+  --harbor: #0f1b2a;
+
+  /* MBTA line colors, nudged per theme for contrast. */
+  --t-red: #da291c;
+  --t-orange: #d97c00;
+  --t-green: #00843d;
+  --t-blue: #003da5;
+  --t-purple: #80276c;
+  --t-silver: #7c878e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #12151c;
-    --surface: #1b1f29;
-    --border: #2a303d;
-    --foreground: #eceef2;
-    --muted: #949aa7;
-    --accent: #ff7a45;
-    --arrivals: #ff7a45;
-    --crowding: #f06595;
-    --event: #9775fa;
-    --exodus: #4dabf7;
-    --busy: #fcc419;
+    --background: #0a131e;
+    --surface: #111f30;
+    --surface-2: #0d1926;
+    --border: #1e3048;
+    --foreground: #e7ecf2;
+    --muted: #8796aa;
+    --accent: #e8664c;
+    --accent-ink: #1a0b07;
+    --gold: #e3b84a;
+    --harbor: #0f1b2a;
+
+    --t-red: #f0574b;
+    --t-orange: #ffa23a;
+    --t-green: #3fbf7a;
+    --t-blue: #5b8fe8;
+    --t-purple: #c46cb2;
+    --t-silver: #9aa5ad;
+    color-scheme: dark;
   }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-border: var(--border);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-accent-ink: var(--accent-ink);
+  --color-gold: var(--gold);
+  --color-harbor: var(--harbor);
+  --font-display: var(--font-archivo), "Arial Narrow", system-ui, sans-serif;
+  --font-sans: var(--font-public-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
 }
 
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .leaflet-container {
-  background: var(--background);
+  background: var(--surface-2);
   font: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

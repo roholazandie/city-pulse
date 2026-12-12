@@ -79,7 +79,7 @@ export async function notifyDigest(db: Db): Promise<number> {
   let sent = 0;
   for (const sub of (await subscribers(db)).filter((s) => s.digest)) {
     if (!(await claim(db, `digest:${today}:${subKey(sub)}`))) continue;
-    const ok = await send(db, sub, { title: "Today in Boston", body, url: "/", tag: "digest" }).catch(() => false);
+    const ok = await send(db, sub, { title: "Today in Boston", body, url: "/#events", tag: "digest" }).catch(() => false);
     if (ok) sent++;
   }
   return sent;

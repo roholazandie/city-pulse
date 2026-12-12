@@ -1,21 +1,39 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { PulseEvent } from "@/lib/events";
 import type { Pulse, Surge } from "@/lib/surge";
 import Alerts from "./Alerts";
 import { KIND } from "./kinds";
+import { LogoMark } from "./Logo";
 
 const PulseMap = dynamic(() => import("./PulseMap"), {
   ssr: false,
-  loading: () => <div className="h-full grid place-items-center text-muted text-sm">Loading map…</div>,
+  loading: () => <div className="grid h-full place-items-center text-sm text-muted">Loading map…</div>,
 });
 
 const REFRESH_MS = 3 * 60_000;
 const BASELINE_DAYS = 14;
 
 type Here = { lat: number; lon: number } | null;
+type Tab = "surges" | "events" | "map";
+
+// The open tab lives in the URL hash (#events, #map) so notifications and links can open it.
+function subscribeHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function useTab(): [Tab, (t: Tab) => void] {
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
+  const tab: Tab = hash === "events" || hash === "map" ? hash : "surges";
+  const setTab = (t: Tab) => {
+    history.replaceState(null, "", t === "surges" ? window.location.pathname : `#${t}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  };
+  return [tab, setTab];
+}
 
 async function fetchPulse(loc: Here): Promise<Pulse> {
   const qs = loc ? `?lat=${loc.lat}&lon=${loc.lon}` : "";
@@ -45,11 +63,11 @@ function ago(iso: string | null): string {
 
 function walk(km: number): string {
   const min = Math.round((km / 5) * 60);
-  return km < 0.1 ? "here" : `${km.toFixed(1)} km · ${min < 60 ? `${min} min walk` : `${(min / 60).toFixed(1)} h walk`}`;
+  return km < 0.1 ? "right here" : min < 60 ? `${min} min walk` : `${(min / 60).toFixed(1)} h walk`;
 }
 
 function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 }
 
 export default function PulseApp() {
@@ -57,7 +75,7 @@ export default function PulseApp() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [here, setHere] = useState<Here>(null);
-  const [tab, setTab] = useState<"list" | "events" | "map">("list");
+  const [tab, setTab] = useTab();
   const [alertsOpen, setAlertsOpen] = useState(false);
 
   const load = useCallback(
@@ -103,86 +121,161 @@ export default function PulseApp() {
   }, [lat, lon, load]);
 
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 flex flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <span className="relative flex size-3">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-              <span className="relative inline-flex size-3 rounded-full bg-accent" />
-            </span>
-            Boston Pulse
-          </h1>
-          <p className="text-sm text-muted mt-0.5">
-            Updated {ago(pulse?.collectedAt ?? null)}
-            {here ? " · near you" : " · location off"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setAlertsOpen(!alertsOpen)}
-            aria-label="Alerts"
-            aria-expanded={alertsOpen}
-            className={`grid size-8 place-items-center rounded-full border bg-surface ${alertsOpen ? "border-accent text-accent" : "border-border"}`}
-          >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-            </svg>
-          </button>
-          <button
-            onClick={refresh}
-            disabled={loading}
-            className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm disabled:opacity-50"
-          >
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
+    <>
+      <header className="sticky top-0 z-[1000] border-b border-border/70 bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-2.5">
+          <LogoMark size={34} />
+          <div className="min-w-0 flex-1 leading-none">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">Boston</div>
+            <div className="mt-0.5 font-display text-[22px] font-bold tracking-tight [font-stretch:80%]">Pulse</div>
+          </div>
+          <IconButton label="Alerts" active={alertsOpen} onClick={() => setAlertsOpen(!alertsOpen)}>
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          </IconButton>
+          <IconButton label="Refresh" onClick={refresh} disabled={loading} spin={loading}>
+            <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+            <path d="M21 4v5h-5" />
+          </IconButton>
         </div>
       </header>
 
-      <Alerts here={here} open={alertsOpen} />
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3">
+        <Alerts here={here} open={alertsOpen} />
+        {pulse && <StatusLine pulse={pulse} here={here} />}
 
-      {pulse && <StatusLine pulse={pulse} />}
+        {error && (
+          <p className="mt-4 rounded-2xl border border-border bg-surface p-4 text-sm">
+            Couldn&apos;t load the latest data: {error}. Pull to refresh or tap the refresh button.
+          </p>
+        )}
+        {!pulse && !error && <Loading label="Taking Boston's pulse…" />}
 
-      <nav className="mt-4 grid grid-cols-3 rounded-xl border border-border bg-surface p-1 text-sm">
-        {(["list", "events", "map"] as const).map((t) => (
+        {pulse && tab === "surges" && <SurgesView surges={pulse.surges} />}
+        {pulse && tab === "events" && <EventsView here={here} updatedAt={pulse.eventsAt} />}
+        {pulse && tab === "map" && (
+          <section className="mt-4 h-[calc(100dvh-13rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-80 overflow-hidden rounded-2xl border border-border">
+            <PulseMap pulse={pulse} here={here} />
+          </section>
+        )}
+
+        {pulse && pulse.errors.length > 0 && (
+          <p className="mt-6 text-xs text-muted">Some live sources didn&apos;t respond: {pulse.errors.join(" · ")}</p>
+        )}
+      </main>
+
+      <TabBar tab={tab} onChange={setTab} />
+    </>
+  );
+}
+
+function IconButton({
+  label,
+  onClick,
+  active = false,
+  disabled = false,
+  spin = false,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  spin?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={active}
+      className={`grid size-9 place-items-center rounded-full transition-colors ${
+        active ? "bg-accent text-accent-ink" : "text-foreground hover:bg-surface-2"
+      } disabled:opacity-60`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className={`size-[19px] ${spin ? "animate-spin" : ""}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {children}
+      </svg>
+    </button>
+  );
+}
+
+const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  { id: "surges", label: "Now", icon: <path d="M3 12h4l3-7 4 14 3-7h4" /> },
+  {
+    id: "events",
+    label: "Events",
+    icon: (
+      <>
+        <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+        <path d="M3.5 10h17M8 3v4M16 3v4" />
+      </>
+    ),
+  },
+  {
+    id: "map",
+    label: "Map",
+    icon: (
+      <>
+        <path d="m9 4-5.5 2v14L9 18l6 2 5.5-2V4L15 6 9 4Z" />
+        <path d="M9 4v14M15 6v14" />
+      </>
+    ),
+  },
+];
+
+function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-[1000] border-t border-border/70 bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+      <div className="mx-auto grid max-w-2xl grid-cols-3">
+        {TABS.map((t) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`rounded-lg py-1.5 capitalize ${tab === t ? "bg-background font-medium" : "text-muted"}`}
+            key={t.id}
+            onClick={() => onChange(t.id)}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`flex flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-medium transition-colors ${
+              tab === t.id ? "text-accent" : "text-muted"
+            }`}
           >
-            {t === "list" ? "Surges" : t === "events" ? "Events" : "Map"}
+            <svg viewBox="0 0 24 24" className="size-[22px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              {t.icon}
+            </svg>
+            {t.label}
           </button>
         ))}
-      </nav>
+      </div>
+    </nav>
+  );
+}
 
-      {error && <p className="mt-4 rounded-xl border border-border bg-surface p-3 text-sm">⚠ {error}</p>}
-      {!pulse && !error && <p className="mt-8 text-center text-muted">Taking Boston&apos;s pulse…</p>}
+function Loading({ label }: { label: string }) {
+  return (
+    <div className="mt-16 flex flex-col items-center gap-3 text-sm text-muted">
+      <span className="animate-pulse">
+        <LogoMark size={40} />
+      </span>
+      {label}
+    </div>
+  );
+}
 
-      {pulse && tab === "list" && (
-        <section className="mt-4 flex flex-col gap-3">
-          {pulse.surges.length === 0 && (
-            <p className="rounded-xl border border-border bg-surface p-6 text-center text-muted">
-              Nothing unusual right now. Boston is running normal.
-            </p>
-          )}
-          {pulse.surges.length > 0 && <SurgeList surges={pulse.surges} />}
-
-        </section>
-      )}
-
-      {pulse && tab === "events" && <EventsView here={here} updatedAt={pulse.eventsAt} />}
-
-      {pulse && tab === "map" && (
-        <section className="mt-4 h-[65vh] min-h-80 overflow-hidden rounded-xl border border-border">
-          <PulseMap pulse={pulse} here={here} />
-        </section>
-      )}
-
-      {pulse && pulse.errors.length > 0 && (
-        <p className="mt-6 text-xs text-muted">Some sources failed: {pulse.errors.join(" · ")}</p>
-      )}
-    </main>
+function SectionLabel({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+  return (
+    <div className="mb-2 mt-5 flex items-baseline justify-between gap-3">
+      <h2 className="font-display text-[13px] font-semibold uppercase tracking-[0.12em] text-muted [font-stretch:85%]">
+        {children}
+      </h2>
+      {aside && <span className="text-xs text-muted">{aside}</span>}
+    </div>
   );
 }
 
@@ -190,43 +283,44 @@ function describeZ(z: number): string {
   if (z >= 2) return "much worse than usual";
   if (z >= 1) return "worse than usual";
   if (z <= -1) return "better than usual";
-  return "typical";
+  return "typical for this time";
 }
 
-function StatusLine({ pulse }: { pulse: Pulse }) {
+function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
   const [open, setOpen] = useState(false);
   const weather = pulse.weather[0];
   const learning = pulse.history.days < BASELINE_DAYS;
   const parts = [
-    weather && `${weather.temperature}°${weather.unit} ${weather.short.toLowerCase()}`,
-    pulse.city && `${pulse.city.trafficAlerts} bus routes delayed`,
-    learning && `learning ${Math.max(1, pulse.history.days)}/${BASELINE_DAYS}`,
+    weather && `${weather.temperature}° ${weather.short.toLowerCase()}`,
+    pulse.city && `${pulse.city.trafficAlerts} buses delayed`,
+    `updated ${ago(pulse.collectedAt)}`,
   ].filter(Boolean);
 
   return (
-    <section className="mt-3 text-sm">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 text-left text-muted">
-        <span className="truncate">{parts.join(" · ")}</span>
+    <section className="text-[13px]">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1.5 text-left text-muted">
+        <span className="truncate">{parts.join("  ·  ")}</span>
         <Chevron open={open} />
       </button>
       {open && (
-        <div className="mt-2 space-y-2 rounded-xl border border-border bg-surface p-3 text-muted">
+        <div className="mt-2 grid gap-3 rounded-2xl bg-surface-2 p-4 text-muted">
           {weather && <p>{weather.detail}</p>}
           {pulse.city && (
             <p>
-              {pulse.city.trafficAlerts} bus routes delayed, {pulse.city.delayMinutes} min in total
-              {pulse.city.delayZ != null && ` (${describeZ(pulse.city.delayZ)})`}.
+              {pulse.city.trafficAlerts} bus routes are running late, {pulse.city.delayMinutes} minutes in total
+              {pulse.city.delayZ != null && `, ${describeZ(pulse.city.delayZ)}`}.
             </p>
           )}
+          <p>{here ? "Places are sorted by how close they are to you." : "Turn on location to sort places by distance."}</p>
           {learning && (
             <div>
               <p>
-                Learning Boston&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS},{" "}
-                {pulse.history.collections} snapshots. Until a neighborhood has a few days of history for this time
-                slot, only obvious hotspots and MBTA event alerts show up.
+                Learning Boston&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS} (
+                {pulse.history.collections.toLocaleString()} snapshots). Until each neighborhood has a few days of
+                history, only obvious hotspots and MBTA event alerts show up.
               </p>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
-                <div className="h-full bg-accent" style={{ width: `${Math.min(100, (pulse.history.days / BASELINE_DAYS) * 100)}%` }} />
+                <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (pulse.history.days / BASELINE_DAYS) * 100)}%` }} />
               </div>
             </div>
           )}
@@ -253,86 +347,127 @@ function Chevron({ open }: { open: boolean }) {
 
 const SURGES_SHOWN = 5;
 
-function SurgeList({ surges }: { surges: Surge[] }) {
+/** Surges drawn as stops on a T line: each place is a station ringed in its surge kind's line color. */
+function SurgesView({ surges }: { surges: Surge[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? surges : surges.slice(0, SURGES_SHOWN);
+  if (!surges.length) {
+    return (
+      <>
+        <SectionLabel>Right now</SectionLabel>
+        <p className="rounded-2xl bg-surface p-6 text-center text-muted">Nothing unusual right now. Boston is running normal.</p>
+      </>
+    );
+  }
   return (
     <>
-      <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
-        {shown.map((s) => (
-          <SurgeRow key={s.id} surge={s} />
+      <SectionLabel aside={<KindLegend surges={surges} />}>Right now</SectionLabel>
+      <ol className="rounded-2xl bg-surface py-1">
+        {shown.map((s, i) => (
+          <SurgeStop key={s.id} surge={s} first={i === 0} last={i === shown.length - 1} />
         ))}
-      </ul>
+      </ol>
       {surges.length > SURGES_SHOWN && (
-        <button onClick={() => setAll(!all)} className="text-sm text-muted">
-          {all ? "Show fewer" : `Show ${surges.length - SURGES_SHOWN} more`}
+        <button onClick={() => setAll(!all)} className="mt-2 w-full py-2 text-sm font-medium text-muted">
+          {all ? "Show fewer" : `Show ${surges.length - SURGES_SHOWN} more places`}
         </button>
       )}
     </>
   );
 }
 
-function SurgeRow({ surge }: { surge: Surge }) {
+function KindLegend({ surges }: { surges: Surge[] }) {
+  const kinds = [...new Set(surges.map((s) => s.kind))];
+  return (
+    <span className="flex gap-2.5">
+      {kinds.map((k) => (
+        <span key={k} className="inline-flex items-center gap-1">
+          <span className="size-2 rounded-full" style={{ background: KIND[k].color }} />
+          {KIND[k].label.split(" ")[0]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function SurgeStop({ surge, first, last }: { surge: Surge; first: boolean; last: boolean }) {
   const [open, setOpen] = useState(false);
   const kind = KIND[surge.kind];
+  const learning = surge.confidence === "learning";
   return (
-    <li>
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-3 text-left">
+    <li className="relative">
+      {/* The line between stations. */}
+      <span
+        aria-hidden="true"
+        className={`absolute left-[25px] w-[3px] bg-border ${first ? "top-[26px]" : "top-0"} ${last ? "h-[26px]" : "bottom-0"} ${first && last ? "hidden" : ""}`}
+      />
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="relative flex w-full items-center gap-3.5 px-4 py-3 text-left">
         <span
-          className="size-2.5 shrink-0 rounded-full"
-          style={{ background: kind.color, opacity: surge.confidence === "learning" ? 0.5 : 1 }}
+          className="relative size-[15px] shrink-0 rounded-full border-[3.5px] bg-surface"
+          style={{ borderColor: kind.color, opacity: learning ? 0.55 : 1 }}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{surge.place}</span>
-          <span className="block truncate text-xs text-muted">
+          <span className="block truncate font-display text-[17px] font-semibold leading-tight [font-stretch:92%]">{surge.place}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-muted">
             {surge.events[0]?.name ?? surge.alerts[0]?.label ?? kind.label}
           </span>
         </span>
-        {surge.distanceKm != null && <span className="shrink-0 text-xs text-muted">{surge.distanceKm.toFixed(1)} km</span>}
-        <Chevron open={open} />
+        {surge.distanceKm != null && (
+          <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{surge.distanceKm.toFixed(1)} km</span>
+        )}
+        <span className="text-muted">
+          <Chevron open={open} />
+        </span>
       </button>
       {open && (
-        <div className="px-3 pb-3 pl-8 text-sm">
-          <p className="text-xs font-medium" style={{ color: kind.color }}>
+        <div className="relative grid gap-2 pb-4 pl-[50px] pr-4 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: kind.color }}>
             {kind.label}
-            {surge.confidence === "learning" && <span className="font-normal text-muted"> · no baseline yet</span>}
-            {surge.distanceKm != null && <span className="font-normal text-muted"> · {walk(surge.distanceKm)}</span>}
+            <span className="font-normal normal-case tracking-normal text-muted">
+              {learning && " · no baseline yet"}
+              {surge.distanceKm != null && ` · ${walk(surge.distanceKm)}`}
+            </span>
           </p>
-          <ul className="mt-1.5 space-y-1">
+          <ul className="grid gap-1">
             {surge.reasons.map((r) => (
               <li key={r}>{r}</li>
             ))}
           </ul>
           {surge.alerts.map((a) => (
-            <p key={a.header} className="mt-2 rounded-lg bg-background p-2 text-xs text-muted">
+            <p key={a.header} className="rounded-xl bg-surface-2 px-3 py-2 text-[13px] text-muted">
               {a.header}
             </p>
           ))}
           {surge.events.length > 0 && (
-            <ul className="mt-2 space-y-1">
+            <ul className="grid gap-1">
               {surge.events.map((e) => (
                 <li key={e.id}>
-                  <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2">
+                  <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className="font-medium underline decoration-border underline-offset-4">
                     {e.name}
-                  </a>{" "}
+                  </a>
                   <span className="text-muted">
-                    · {e.venue} · {time(e.start)}
+                    {" "}
+                    · {e.venue} · <span className="font-mono text-xs">{time(e.start)}</span>
                   </span>
                 </li>
               ))}
             </ul>
           )}
-          <a
-            href={mapsUrl(`${surge.lat},${surge.lon}`)}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-2 inline-block text-accent"
-          >
-            Open in Maps →
+          <a href={mapsUrl(`${surge.lat},${surge.lon}`)} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1.5 font-medium text-accent">
+            <PinIcon /> Open in Maps
           </a>
         </div>
       )}
     </li>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2">
+      <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </svg>
   );
 }
 
@@ -357,15 +492,18 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 const EVENT_DAYS = 7;
 
-/** The next few Boston-local dates as YYYY-MM-DD with short labels. */
-function upcomingDays(): { date: string; label: string }[] {
+/** The next few Boston-local dates as YYYY-MM-DD with weekday and day-of-month labels. */
+function upcomingDays(): { date: string; weekday: string; day: string; long: string }[] {
   const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...opts }).format(d);
   return Array.from({ length: EVENT_DAYS }, (_, i) => {
     const d = new Date(Date.now() + i * 24 * 3600_000);
-    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
-    const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${fmt(d, { weekday: "short" })} ${fmt(d, { day: "numeric" })}`;
-    return { date, label };
+    return {
+      date: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d),
+      weekday: i === 0 ? "Today" : fmt(d, { weekday: "short" }),
+      day: fmt(d, { day: "numeric" }),
+      long: i === 0 ? "Today" : i === 1 ? "Tomorrow" : fmt(d, { weekday: "long", month: "short", day: "numeric" }),
+    };
   });
 }
 
@@ -403,49 +541,61 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  const selected = days.find((d) => d.date === date) ?? days[0];
   const dayPicker = (
-    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm">
-      {days.map((d) => (
-        <button
-          key={d.date}
-          onClick={() => setDate(d.date)}
-          className={`shrink-0 rounded-lg px-3 py-1.5 ${d.date === date ? "bg-foreground text-background font-medium" : "bg-surface border border-border text-muted"}`}
-        >
-          {d.label}
-        </button>
-      ))}
+    <div className="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+      {days.map((d) => {
+        const on = d.date === date;
+        return (
+          <button
+            key={d.date}
+            onClick={() => setDate(d.date)}
+            aria-pressed={on}
+            className={`flex w-[54px] shrink-0 flex-col items-center rounded-2xl py-2 transition-colors ${
+              on ? "bg-foreground text-background" : "bg-surface text-foreground"
+            }`}
+          >
+            <span className={`text-[10px] font-semibold uppercase tracking-[0.1em] ${on ? "opacity-80" : "text-muted"}`}>{d.weekday}</span>
+            <span className="font-display text-[22px] font-bold leading-tight tabular-nums [font-stretch:85%]">{d.day}</span>
+          </button>
+        );
+      })}
     </div>
   );
 
   const events = loaded?.key === key ? loaded.events : null;
   if (!events) {
     return (
-      <section className="mt-4 flex flex-col gap-3">
+      <>
         {dayPicker}
-        <p className="p-6 text-center text-muted">{error ? `⚠ ${error}` : "Loading events…"}</p>
-      </section>
+        {error ? (
+          <p className="mt-4 rounded-2xl bg-surface p-4 text-sm">Couldn&apos;t load events: {error}</p>
+        ) : (
+          <Loading label="Loading events…" />
+        )}
+      </>
     );
   }
   if (!events.length) {
     return (
-      <section className="mt-4 flex flex-col gap-3">
+      <>
         {dayPicker}
-        <p className="rounded-xl border border-border bg-surface p-6 text-center text-muted">
-          {updatedAt ? "No events found for this day yet." : "Event listings haven't been gathered yet."}
+        <p className="mt-4 rounded-2xl bg-surface p-6 text-center text-muted">
+          {updatedAt ? "No events listed for this day yet." : "Event listings haven't been gathered yet."}
         </p>
-      </section>
+      </>
     );
   }
 
   const categories = [...new Set(events.map((e) => e.category ?? "other"))].sort();
   const shown = events.filter((e) => (!category || (e.category ?? "other") === category) && (!freeOnly || e.price === "free"));
-  const picks = shown.filter((e) => e.pickRank != null);
+  const picks = shown.filter((e) => e.pickRank != null).sort((a, b) => (a.pickRank ?? 0) - (b.pickRank ?? 0));
   const rest = shown.filter((e) => e.pickRank == null).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
   return (
-    <section className="mt-4 flex flex-col gap-3">
+    <>
       {dayPicker}
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm">
+      <div className="-mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1 text-[13px] [scrollbar-width:none]">
         <Chip active={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
           Free
         </Chip>
@@ -456,23 +606,30 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
         ))}
       </div>
 
-      {picks.length > 0 && <h2 className="text-sm font-medium text-muted uppercase tracking-wide">Top picks</h2>}
-      {picks.map((e) => (
-        <EventCard key={e.id} event={e} featured />
-      ))}
-
-      {rest.length > 0 && <h2 className="mt-2 text-sm font-medium text-muted uppercase tracking-wide">Everything else</h2>}
-      {rest.length > 0 && (
-        <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
-          {rest.map((e) => (
-            <li key={e.id}>
-              <EventCard event={e} />
-            </li>
-          ))}
-        </ul>
+      {picks.length > 0 && (
+        <>
+          <SectionLabel aside={selected.long}>Top picks</SectionLabel>
+          <ol className="divide-y divide-border rounded-2xl bg-surface">
+            {picks.map((e, i) => (
+              <PickRow key={e.id} event={e} rank={i + 1} />
+            ))}
+          </ol>
+        </>
       )}
-      {updatedAt && <p className="text-xs text-muted">Listings updated {ago(updatedAt)}</p>}
-    </section>
+
+      {rest.length > 0 && (
+        <>
+          <SectionLabel aside={`${rest.length} more`}>Also on</SectionLabel>
+          <ul className="divide-y divide-border rounded-2xl bg-surface">
+            {rest.map((e) => (
+              <BoardRow key={e.id} event={e} />
+            ))}
+          </ul>
+        </>
+      )}
+      {!picks.length && !rest.length && <p className="mt-6 text-center text-sm text-muted">Nothing matches these filters.</p>}
+      {updatedAt && <p className="mt-4 text-center text-xs text-muted">Listings updated {ago(updatedAt)}</p>}
+    </>
   );
 }
 
@@ -480,57 +637,81 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
   return (
     <button
       onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1 ${active ? "border-accent text-accent" : "border-border text-muted"}`}
+      aria-pressed={active}
+      className={`shrink-0 rounded-full px-3 py-1.5 font-medium transition-colors ${
+        active ? "bg-accent text-accent-ink" : "bg-surface-2 text-muted"
+      }`}
     >
       {children}
     </button>
   );
 }
 
-function EventCard({ event: e, featured = false }: { event: PulseEvent; featured?: boolean }) {
-  const sites = [...new Set(e.sources.map((s) => s.source))];
-  const when = e.allDay ? "All day" : time(e.start);
+function EventTitle({ event: e, className }: { event: PulseEvent; className: string }) {
+  return (
+    <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className={className}>
+      {e.name}
+    </a>
+  );
+}
+
+function EventPlace({ event: e }: { event: PulseEvent }) {
   const where = [e.venue, e.neighborhood].filter(Boolean).join(" · ");
   const place = eventPlaceQuery(e);
+  if (!where) return null;
+  if (!place) return <span className="truncate">{where}</span>;
   return (
-    <div className={`p-3 text-sm ${featured ? "rounded-xl border border-border bg-surface p-4" : ""}`}>
-      <div className="flex justify-between gap-3">
-        <a
-          href={e.url ?? e.sources[0]?.url}
-          target="_blank"
-          rel="noreferrer"
-          className={featured ? "text-base font-semibold leading-tight" : "font-medium"}
-        >
-          {e.name}
-        </a>
-        <span className="shrink-0 text-right text-muted">
-          {when}
-          {e.distanceKm != null && <span className="block text-xs">{e.distanceKm.toFixed(1)} km</span>}
-        </span>
+    <a href={mapsUrl(place)} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 hover:text-foreground">
+      <PinIcon />
+      <span className="truncate">{where}</span>
+    </a>
+  );
+}
+
+function EventMeta({ event: e }: { event: PulseEvent }) {
+  const sites = [...new Set(e.sources.map((s) => s.source))];
+  return (
+    <p className="flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
+      {e.category && <span>{CATEGORY_LABEL[e.category] ?? e.category}</span>}
+      {e.price === "free" && <span className="text-accent">Free</span>}
+      <span title={sites.join(", ")}>{sites.length > 1 ? `✓ ${sites.length} sources` : sites[0]}</span>
+      {e.distanceKm != null && <span className="font-mono normal-case tracking-normal">{e.distanceKm.toFixed(1)} km</span>}
+    </p>
+  );
+}
+
+/** A top pick: the rank in State House gold, then the reason it made the list. */
+function PickRow({ event: e, rank }: { event: PulseEvent; rank: number }) {
+  return (
+    <li className="flex gap-3.5 px-4 py-4">
+      <span className="w-5 shrink-0 text-center font-display text-[26px] font-bold leading-none text-gold tabular-nums [font-stretch:80%]">
+        {rank}
+      </span>
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <EventTitle event={e} className="font-display text-[18px] font-semibold leading-snug [font-stretch:92%]" />
+        <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
+          <span className="shrink-0 font-mono text-xs text-foreground">{e.allDay ? "All day" : time(e.start)}</span>
+          <EventPlace event={e} />
+        </div>
+        {e.why && <p className="text-[14px] leading-relaxed">{e.why}</p>}
+        <EventMeta event={e} />
       </div>
-      {where &&
-        (place ? (
-          <a
-            href={mapsUrl(place)}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-0.5 inline-flex items-center gap-1 text-muted underline decoration-border underline-offset-2"
-          >
-            <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" />
-              <circle cx="12" cy="10" r="2.5" />
-            </svg>
-            {where}
-          </a>
-        ) : (
-          <p className="mt-0.5 text-muted">{where}</p>
-        ))}
-      {e.why && <p className={`mt-1.5 ${featured ? "" : "text-muted"}`}>{e.why}</p>}
-      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-        {e.category && <span>{CATEGORY_LABEL[e.category] ?? e.category}</span>}
-        {e.price === "free" && <span className="text-accent">Free</span>}
-        <span title={sites.join(", ")}>{sites.length > 1 ? `✓ ${sites.length} sources` : sites[0]}</span>
-      </p>
-    </div>
+    </li>
+  );
+}
+
+/** Everything else, laid out like a departure board: time column, then what and where. */
+function BoardRow({ event: e }: { event: PulseEvent }) {
+  return (
+    <li className="flex gap-3 px-4 py-3">
+      <span className="w-[58px] shrink-0 pt-px font-mono text-xs tabular-nums text-muted">{e.allDay ? "All day" : time(e.start)}</span>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <EventTitle event={e} className="text-[15px] font-medium leading-snug" />
+        <div className="flex min-w-0 text-[13px] text-muted">
+          <EventPlace event={e} />
+        </div>
+        <EventMeta event={e} />
+      </div>
+    </li>
   );
 }

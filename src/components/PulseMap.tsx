@@ -12,12 +12,16 @@ const SHADE = DARK ? "Dark" : "Light";
 const BASE_TILES = `${ESRI}/World_${SHADE}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
 const LABEL_TILES = `${ESRI}/World_${SHADE}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`;
 
-/** Blue when emptier than usual, orange when fuller; grey when there's no baseline. */
+/** SVG attributes can't read CSS variables, so resolve theme tokens to literal colors. */
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+}
+
+/** Blue when emptier than usual, orange when fuller; silver when typical or no baseline yet. */
 function cellColor(z: number | null): string {
-  if (z == null) return "#8a8f99";
-  if (z >= 1) return "#ff7a45";
-  if (z <= -1) return "#4dabf7";
-  return "#8a8f99";
+  if (z != null && z >= 1) return token("--t-orange");
+  if (z != null && z <= -1) return token("--t-blue");
+  return token("--t-silver");
 }
 
 export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: number; lon: number } | null }) {
@@ -44,7 +48,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: n
           key={s.id}
           center={[s.lat, s.lon]}
           radius={10 + Math.min(10, s.score * 2)}
-          pathOptions={{ color: KIND[s.kind].color, fillColor: KIND[s.kind].color, fillOpacity: 0.55, weight: 2 }}
+          pathOptions={{ color: token(KIND[s.kind].line), fillColor: token(KIND[s.kind].line), fillOpacity: 0.55, weight: 2 }}
         >
           <Popup>
             <strong>{s.place}</strong>
@@ -62,7 +66,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: n
             key={e.id}
             center={[e.lat, e.lon]}
             radius={e.pickRank != null ? 7 : 4}
-            pathOptions={{ color: "var(--event)", fillColor: "var(--event)", fillOpacity: 0.8, weight: 1 }}
+            pathOptions={{ color: token("--gold"), fillColor: token(e.pickRank != null ? "--gold" : "--muted"), fillOpacity: 0.85, weight: 1 }}
           >
             <Popup>
               <strong>{e.name}</strong>
@@ -77,7 +81,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: n
         <CircleMarker
           center={[here.lat, here.lon]}
           radius={7}
-          pathOptions={{ color: "#fff", fillColor: "#1c7ed6", fillOpacity: 1, weight: 3 }}
+          pathOptions={{ color: "#ffffff", fillColor: token("--accent"), fillOpacity: 1, weight: 3 }}
         >
           <Tooltip>You</Tooltip>
         </CircleMarker>

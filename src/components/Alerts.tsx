@@ -127,8 +127,8 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
 
   if (!open) return null;
   return (
-    <section className="mt-3 rounded-xl border border-border bg-surface p-3 text-sm">
-      <div className="font-medium">Alerts</div>
+    <section className="mb-3 rounded-2xl bg-surface p-4 text-sm">
+      <h2 className="font-display text-[17px] font-semibold [font-stretch:92%]">Alerts</h2>
       {status.kind === "checking" && <p className="mt-1 text-muted">Checking…</p>}
       {status.kind === "unsupported" && <p className="mt-1 text-muted">{status.reason}</p>}
       {status.kind === "off" && (
@@ -139,14 +139,14 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
           <button
             onClick={enable}
             disabled={busy}
-            className="mt-2 rounded-lg bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-50"
+            className="mt-3 rounded-full bg-accent px-4 py-2 font-semibold text-accent-ink disabled:opacity-50"
           >
             {busy ? "Turning on…" : "Turn on alerts"}
           </button>
         </>
       )}
       {status.kind === "on" && (
-        <div className="mt-2 flex flex-col gap-2">
+        <div className="mt-3 flex flex-col gap-3">
           <Toggle
             label="Morning digest of top picks"
             checked={status.prefs.digest}
@@ -159,8 +159,8 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
             disabled={busy}
             onChange={(v) => toggle(status.sub, "surges", v)}
           />
-          <div className="flex gap-3">
-            <button onClick={() => test(status.sub)} disabled={busy} className="text-accent disabled:opacity-50">
+          <div className="flex gap-4 border-t border-border pt-3">
+            <button onClick={() => test(status.sub)} disabled={busy} className="font-medium text-accent disabled:opacity-50">
               Send a test
             </button>
             <button onClick={() => disable(status.sub)} disabled={busy} className="text-muted disabled:opacity-50">
@@ -193,7 +193,7 @@ function Toggle({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="size-5 accent-[var(--accent)]"
+        className="size-5 shrink-0 accent-[var(--accent)]"
       />
     </label>
   );
