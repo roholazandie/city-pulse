@@ -10,6 +10,7 @@ import { listingPages, readPage, readTicketmaster, type Page, type PageContent }
 const CHUNK_CHARS = 24_000;
 const LLM_CONCURRENCY = 8;
 const GEOCODE_PER_RUN = 20;
+const CACHE_MAX_AGE_HOURS = 12;
 
 interface SourceRef {
   source: string;
@@ -86,9 +87,12 @@ async function extractPage(
   content: PageContent,
   usage: Usage,
 ): Promise<{ events: ExtractedEvent[]; cached: boolean }> {
-  const hash = createHash("sha256").update(content.text).digest("hex");
+  // Listing pages rotate promo slots on every load, so fingerprint the set of linked
+  // events rather than the raw text; a max age still catches edits to existing events.
+  const fingerprint = content.links.length >= 20 ? [...new Set(content.links)].sort().join("\n") : content.text;
+  const hash = createHash("sha256").update(fingerprint).digest("hex");
   const [prev] = await db.query<{ hash: string; events: ExtractedEvent[] }>(
-    "select hash, events from source_pages where url = $1",
+    `select hash, events from source_pages where url = $1 and fetched_at > now() - interval '${CACHE_MAX_AGE_HOURS} hours'`,
     [page.url],
   );
   if (prev?.hash === hash) return { events: prev.events, cached: true };
