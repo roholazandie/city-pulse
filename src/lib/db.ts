@@ -113,6 +113,14 @@ const SCHEMA = [
      last_date date not null,
      primary key (cell, weekend, slot)
    )`,
+  // Events starred on a device; reminders go to that device's push subscriptions.
+  `create table if not exists saved_events (
+     device text not null,
+     event_id text not null,
+     created_at timestamptz not null default now(),
+     primary key (device, event_id)
+   )`,
+  `alter table push_subscriptions add column if not exists device text`,
   // Small key/value store for housekeeping timestamps.
   `create table if not exists meta (
      key text primary key,

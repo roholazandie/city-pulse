@@ -56,6 +56,11 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
    - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
+## Plans and getting there
+
+- **Save.** Star any event. Starred events show under "Your plans" for their day and are tied to the browser by a random device id (`saved_events`). If alerts are on, a reminder arrives about an hour before the event starts; it goes out during the 10-minute collection run.
+- **Get there.** `/api/directions?from=lat,lon&to=lat,lon` finds one-seat T and bus rides using live MBTA predictions near you. It then checks, with one schedules request, which of those trips stop near the venue, and estimates walk, ride and arrival times. Rides that would arrive later than just walking are dropped. Trips that need a transfer fall back to a transit-directions link in Apple or Google Maps. This takes 3 MBTA requests per lookup; set `MBTA_API_KEY` to raise the rate limit above 20 requests a minute.
+
 ## Storage and health
 
 - **Storage.** Each snapshot is about 450 rows (roughly 70 KB). Once a snapshot is 2 hours old, it's folded into `cell_baselines`: a running mean and variance for each cell, weekday/weekend and half-hour slot (about 43k rows, a fixed size). Raw snapshots are deleted after 10 days, so the database stays around 100 MB instead of growing about 10 MB a day.

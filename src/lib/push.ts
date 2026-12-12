@@ -19,6 +19,9 @@ export interface Subscriber {
   surges: boolean;
 }
 
+/** A device id: the random UUID each browser keeps to link its saved events and subscriptions. */
+export const DEVICE = /^[0-9a-f-]{36}$/;
+
 let configured = false;
 
 export function vapidPublicKey(): string | null {

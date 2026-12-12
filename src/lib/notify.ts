@@ -84,3 +84,31 @@ export async function notifyDigest(db: Db): Promise<number> {
   }
   return sent;
 }
+
+// Collections run every ~10 minutes (sometimes later), so look a bit past an hour ahead.
+const REMINDER_LEAD = "75 minutes";
+
+/** Reminds each device about its starred events shortly before they start, once per event. */
+export async function notifyReminders(db: Db): Promise<number> {
+  const rows = await db.query<Subscriber & { event_id: string; title: string; start_at: Date; venue: string | null }>(
+    `select e.id as event_id, e.title, e.start_at, e.venue,
+            s.endpoint, s.subscription, s.lat, s.lon, s.digest, s.surges
+     from saved_events v
+     join events e on e.id = v.event_id
+     join push_subscriptions s on s.device = v.device
+     where not e.all_day and e.start_at > now() and e.start_at <= now() + interval '${REMINDER_LEAD}'`,
+  );
+  let sent = 0;
+  for (const r of rows) {
+    if (!(await claim(db, `remind:${r.event_id}:${subKey(r)}`))) continue;
+    const start = new Date(r.start_at).toISOString();
+    const ok = await send(db, r, {
+      title: `Starts at ${time(start)}`,
+      body: r.venue ? `${r.title} · ${r.venue}` : r.title,
+      url: "/#events",
+      tag: `remind:${r.event_id}`,
+    }).catch(() => false);
+    if (ok) sent++;
+  }
+  return sent;
+}

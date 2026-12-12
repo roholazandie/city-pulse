@@ -2,9 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { Directions } from "@/lib/directions";
 import type { PulseEvent } from "@/lib/events";
 import type { Pulse, Surge } from "@/lib/surge";
 import Alerts from "./Alerts";
+import { deviceId } from "./device";
 import { KIND } from "./kinds";
 import { LogoMark } from "./Logo";
 
@@ -48,6 +50,13 @@ function mapsUrl(query: string): string {
   const q = encodeURIComponent(query);
   const apple = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
   return apple ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
+function transitUrl(from: { lat: number; lon: number }, to: { lat: number; lon: number }): string {
+  const apple = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent);
+  return apple
+    ? `https://maps.apple.com/?saddr=${from.lat},${from.lon}&daddr=${to.lat},${to.lon}&dirflg=r`
+    : `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lon}&destination=${to.lat},${to.lon}&travelmode=transit`;
 }
 
 function eventPlaceQuery(e: PulseEvent): string | null {
@@ -526,6 +535,29 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
   const [freeOnly, setFreeOnly] = useState(false);
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    fetch(`/api/saved?device=${deviceId()}`)
+      .then((r) => r.json())
+      .then((j: { ids?: string[] }) => setSaved(new Set(j.ids ?? [])), () => {});
+  }, []);
+
+  const toggleSave = (id: string) => {
+    const on = !saved.has(id);
+    setSaved((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    fetch("/api/saved", {
+      method: on ? "POST" : "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device: deviceId(), eventId: id }),
+    }).catch(() => {});
+  };
+  const actions = { here, saved, toggleSave };
 
   const key = `${date}|${here?.lat.toFixed(3)}|${here?.lon.toFixed(3)}`;
   useEffect(() => {
@@ -589,6 +621,7 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
 
   const categories = [...new Set(events.map((e) => e.category ?? "other"))].sort();
   const shown = events.filter((e) => (!category || (e.category ?? "other") === category) && (!freeOnly || e.price === "free"));
+  const plans = events.filter((e) => saved.has(e.id)).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const picks = shown.filter((e) => e.pickRank != null).sort((a, b) => (a.pickRank ?? 0) - (b.pickRank ?? 0));
   const rest = shown.filter((e) => e.pickRank == null).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 
@@ -606,12 +639,23 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
         ))}
       </div>
 
+      {plans.length > 0 && (
+        <>
+          <SectionLabel aside={<RemindHint />}>Your plans</SectionLabel>
+          <ul className="divide-y divide-border rounded-2xl bg-surface">
+            {plans.map((e) => (
+              <BoardRow key={e.id} event={e} {...actions} />
+            ))}
+          </ul>
+        </>
+      )}
+
       {picks.length > 0 && (
         <>
           <SectionLabel aside={selected.long}>Top picks</SectionLabel>
           <ol className="divide-y divide-border rounded-2xl bg-surface">
             {picks.map((e, i) => (
-              <PickRow key={e.id} event={e} rank={i + 1} />
+              <PickRow key={e.id} event={e} rank={i + 1} {...actions} />
             ))}
           </ol>
         </>
@@ -622,7 +666,7 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
           <SectionLabel aside={`${rest.length} more`}>Also on</SectionLabel>
           <ul className="divide-y divide-border rounded-2xl bg-surface">
             {rest.map((e) => (
-              <BoardRow key={e.id} event={e} />
+              <BoardRow key={e.id} event={e} {...actions} />
             ))}
           </ul>
         </>
@@ -680,8 +724,10 @@ function EventMeta({ event: e }: { event: PulseEvent }) {
   );
 }
 
+type RowActions = { here: Here; saved: Set<string>; toggleSave: (id: string) => void };
+
 /** A top pick: the rank in State House gold, then the reason it made the list. */
-function PickRow({ event: e, rank }: { event: PulseEvent; rank: number }) {
+function PickRow({ event: e, rank, ...actions }: { event: PulseEvent; rank: number } & RowActions) {
   return (
     <li className="flex gap-3.5 px-4 py-4">
       <span className="w-5 shrink-0 text-center font-display text-[26px] font-bold leading-none text-gold tabular-nums [font-stretch:80%]">
@@ -695,13 +741,14 @@ function PickRow({ event: e, rank }: { event: PulseEvent; rank: number }) {
         </div>
         {e.why && <p className="text-[14px] leading-relaxed">{e.why}</p>}
         <EventMeta event={e} />
+        <EventActions event={e} {...actions} />
       </div>
     </li>
   );
 }
 
 /** Everything else, laid out like a departure board: time column, then what and where. */
-function BoardRow({ event: e }: { event: PulseEvent }) {
+function BoardRow({ event: e, ...actions }: { event: PulseEvent } & RowActions) {
   return (
     <li className="flex gap-3 px-4 py-3">
       <span className="w-[58px] shrink-0 pt-px font-mono text-xs tabular-nums text-muted">{e.allDay ? "All day" : time(e.start)}</span>
@@ -711,7 +758,115 @@ function BoardRow({ event: e }: { event: PulseEvent }) {
           <EventPlace event={e} />
         </div>
         <EventMeta event={e} />
+        <EventActions event={e} {...actions} />
       </div>
     </li>
+  );
+}
+
+function RemindHint() {
+  const on = typeof Notification !== "undefined" && Notification.permission === "granted";
+  return <>{on ? "Reminder about an hour before" : "Turn on alerts for reminders"}</>;
+}
+
+/** Save (star) and Get there, under each event. */
+function EventActions({ event: e, here, saved, toggleSave }: { event: PulseEvent } & RowActions) {
+  const [open, setOpen] = useState(false);
+  const isSaved = saved.has(e.id);
+  const to = e.lat != null && e.lon != null ? { lat: e.lat, lon: e.lon } : null;
+  return (
+    <div className="grid gap-2">
+      <div className="flex gap-4 text-[13px] font-medium">
+        <button
+          onClick={() => toggleSave(e.id)}
+          aria-pressed={isSaved}
+          className={`inline-flex items-center gap-1.5 ${isSaved ? "text-gold" : "text-muted hover:text-foreground"}`}
+        >
+          <svg viewBox="0 0 24 24" className="size-4" fill={isSaved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round">
+            <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z" />
+          </svg>
+          {isSaved ? "Saved" : "Save"}
+        </button>
+        {to && here && (
+          <button
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            className={`inline-flex items-center gap-1.5 ${open ? "text-accent" : "text-muted hover:text-foreground"}`}
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="5" y="3" width="14" height="14" rx="3" />
+              <path d="M5 11h14M9 21l-2-4M15 21l2-4" />
+              <circle cx="9" cy="14" r=".6" fill="currentColor" />
+              <circle cx="15" cy="14" r=".6" fill="currentColor" />
+            </svg>
+            Get there
+          </button>
+        )}
+      </div>
+      {open && to && here && <GetThere from={here} to={to} />}
+    </div>
+  );
+}
+
+async function fetchDirections(from: { lat: number; lon: number }, to: { lat: number; lon: number }): Promise<Directions> {
+  const res = await fetch(`/api/directions?from=${from.lat},${from.lon}&to=${to.lat},${to.lon}`, { cache: "no-store" });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error ?? res.statusText);
+  return json;
+}
+
+function minutesUntil(iso: string): number {
+  return Math.round((Date.parse(iso) - Date.now()) / 60_000);
+}
+
+/** Live single-seat T and bus options from where you are, with a Maps fallback for anything more complex. */
+function GetThere({ from, to }: { from: { lat: number; lon: number }; to: { lat: number; lon: number } }) {
+  const [result, setResult] = useState<{ ok: Directions } | { error: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchDirections(from, to).then(
+      (ok) => live && setResult({ ok }),
+      (err) => live && setResult({ error: String(err instanceof Error ? err.message : err) }),
+    );
+    return () => {
+      live = false;
+    };
+    // Directions are for where you were when you asked; don't refetch on every GPS update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="grid gap-2.5 rounded-xl bg-surface-2 p-3 text-[13px]">
+      {!result && <p className="text-muted">Checking live departures…</p>}
+      {result && "error" in result && <p className="text-muted">Couldn&apos;t get departures: {result.error}</p>}
+      {result && "ok" in result && (
+        <>
+          {result.ok.options.length === 0 && <p className="text-muted">No direct T or bus in the next 45 minutes.</p>}
+          {result.ok.options.map((o) => {
+            const leave = minutesUntil(o.leaveAt);
+            return (
+              <div key={o.route} className="grid gap-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ background: `#${o.color}` }}>
+                    {o.name}
+                  </span>
+                  <span className="font-medium">{leave <= 0 ? "Leave now" : `Leave in ${leave} min`}</span>
+                  <span className="ml-auto font-mono text-xs text-muted">arrive {time(o.arriveAt)}</span>
+                </div>
+                <p className="text-muted">
+                  {o.fromStop} → {o.toStop} · {o.walkToStopMin} min walk, {o.rideMin} min ride, {o.walkFromStopMin} min walk
+                </p>
+              </div>
+            );
+          })}
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-2 text-muted">
+            <span>Walking: {result.ok.walkMin} min</span>
+            <a href={transitUrl(from, to)} target="_blank" rel="noreferrer" className="font-medium text-accent">
+              Directions in Maps
+            </a>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

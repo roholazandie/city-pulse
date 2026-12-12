@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { deviceId } from "./device";
 
 type Here = { lat: number; lon: number } | null;
 type Prefs = { digest: boolean; surges: boolean };
@@ -22,7 +23,7 @@ async function save(sub: PushSubscription, extra: Partial<Prefs> & { lat?: numbe
   const res = await fetch("/api/push", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ subscription: sub.toJSON(), ...extra }),
+    body: JSON.stringify({ subscription: sub.toJSON(), device: deviceId(), ...extra }),
   });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error ?? res.statusText);
