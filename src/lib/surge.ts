@@ -1,0 +1,282 @@
+import { collect } from "./collect";
+import { getDb } from "./db";
+import { cellCenter, distanceKm, localSlot, placeName } from "./geo";
+import { fetchEvents, type PulseEvent } from "./sources/events";
+import { fetchWeather, type Weather } from "./sources/weather";
+
+/** A cell needs this much history for its slot before we trust a z-score. */
+const MIN_SAMPLES = 6;
+const MIN_DAYS = 2;
+const Z_SURGE = 2;
+// Floors keep near-constant cells from producing huge z-scores on tiny wiggles.
+const FILL_SD_FLOOR = 0.07;
+const LOAD_SD_FLOOR = 1;
+const STALE_MS = 12 * 60_000;
+const NEARBY_KM = 0.8;
+
+export type SurgeKind = "arrivals" | "crowding" | "exodus" | "event" | "busy";
+
+export interface Surge {
+  id: string;
+  kind: SurgeKind;
+  place: string;
+  lat: number;
+  lon: number;
+  score: number;
+  confidence: "baseline" | "learning" | "alert";
+  reasons: string[];
+  alerts: { header: string; label: string | null; endsAt: string | null }[];
+  events: PulseEvent[];
+  distanceKm?: number;
+}
+
+export interface MapCell {
+  cell: string;
+  lat: number;
+  lon: number;
+  fill: number | null;
+  z: number | null;
+  load: number;
+}
+
+export interface Pulse {
+  generatedAt: string;
+  collectedAt: string | null;
+  history: { collections: number; days: number; since: string | null };
+  weather: Weather[];
+  city: { trafficAlerts: number; delayMinutes: number; crowdLoad: number; crowdZ: number | null; delayZ: number | null } | null;
+  surges: Surge[];
+  events: (PulseEvent & { distanceKm?: number })[];
+  cells: MapCell[];
+  errors: string[];
+}
+
+interface CellNow {
+  cell: string;
+  bikes: number;
+  capacity: number;
+  stations: number;
+  vehicles: number;
+  load: number;
+}
+
+interface Baseline {
+  cell: string;
+  n: number;
+  days: number;
+  fill_mean: number | null;
+  fill_sd: number | null;
+  load_mean: number;
+  load_sd: number | null;
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const z = (x: number, mean: number, sd: number | null, floor: number) => (x - mean) / Math.max(sd ?? 0, floor);
+
+function neighborSlots(slot: number): number[] {
+  return [(slot + 47) % 48, slot, (slot + 1) % 48];
+}
+
+export async function getPulse(here?: { lat: number; lon: number }): Promise<Pulse> {
+  const db = await getDb();
+  const errors: string[] = [];
+
+  let [{ ts: latest }] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
+  if (!latest || Date.now() - new Date(latest).getTime() > STALE_MS) {
+    const res = await collect().catch((err) => ({ errors: [String(err)], ts: null }));
+    errors.push(...res.errors);
+    [{ ts: latest }] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
+  }
+
+  const [weather, events, [hist]] = await Promise.all([
+    fetchWeather().catch((err) => (errors.push(String(err)), [])),
+    fetchEvents().catch((err) => (errors.push(String(err)), [])),
+    db.query<{ collections: number; days: number; since: Date | null }>(
+      `select count(*)::int as collections,
+              count(distinct date_trunc('day', ts - interval '5 hours'))::int as days,
+              min(ts) as since
+       from collections`,
+    ),
+  ]);
+
+  const pulse: Pulse = {
+    generatedAt: new Date().toISOString(),
+    collectedAt: latest ? new Date(latest).toISOString() : null,
+    history: { collections: hist.collections, days: hist.days, since: hist.since ? new Date(hist.since).toISOString() : null },
+    weather,
+    city: null,
+    surges: [],
+    events: [],
+    cells: [],
+    errors,
+  };
+  if (!latest) return pulse;
+
+  const at = new Date(latest);
+  const { slot, weekend } = localSlot(at);
+  const slots = neighborSlots(slot);
+  const baselineWhere = `weekend = $1 and slot in ($2,$3,$4) and ts > $5::timestamptz - interval '42 days' and ts < $5::timestamptz - interval '2 hours'`;
+  const baselineParams = [weekend, ...slots, at];
+
+  const [current, baselines, alertRows, cityNow, cityBase] = await Promise.all([
+    db.query<CellNow>("select cell, bikes, capacity, stations, vehicles, load from cell_metrics where ts = $1", [at]),
+    db.query<Baseline>(
+      `select cell,
+              count(*)::int as n,
+              count(distinct date_trunc('day', ts - interval '5 hours'))::int as days,
+              avg(bikes::float8 / nullif(capacity, 0))::float8 as fill_mean,
+              stddev_samp(bikes::float8 / nullif(capacity, 0))::float8 as fill_sd,
+              avg(load)::float8 as load_mean,
+              stddev_samp(load)::float8 as load_sd
+       from cell_metrics where ${baselineWhere} group by cell`,
+      baselineParams,
+    ),
+    db.query<{ id: string; header: string; label: string | null; lat: number; lon: number; severity: number; ends_at: Date | null }>(
+      `select id, header, label, lat, lon, severity, ends_at from alerts
+       where last_seen >= $1::timestamptz - interval '1 minute' and lat is not null`,
+      [at],
+    ),
+    db.query<{ traffic_alerts: number; delay_minutes: number; load: number }>(
+      "select traffic_alerts, delay_minutes, load from city_metrics where ts = $1",
+      [at],
+    ),
+    db.query<{ n: number; load_mean: number; load_sd: number | null; delay_mean: number; delay_sd: number | null }>(
+      `select count(*)::int as n, avg(load)::float8 as load_mean, stddev_samp(load)::float8 as load_sd,
+              avg(delay_minutes)::float8 as delay_mean, stddev_samp(delay_minutes)::float8 as delay_sd
+       from city_metrics where ${baselineWhere}`,
+      baselineParams,
+    ),
+  ]);
+
+  if (cityNow[0]) {
+    const b = cityBase[0];
+    const ready = b && b.n >= MIN_SAMPLES;
+    pulse.city = {
+      trafficAlerts: cityNow[0].traffic_alerts,
+      delayMinutes: cityNow[0].delay_minutes,
+      crowdLoad: cityNow[0].load,
+      crowdZ: ready ? z(cityNow[0].load, b.load_mean, b.load_sd, 5) : null,
+      delayZ: ready ? z(cityNow[0].delay_minutes, b.delay_mean, b.delay_sd, 30) : null,
+    };
+  }
+
+  const baseByCell = new Map(baselines.map((b) => [b.cell, b]));
+  const surges: Surge[] = [];
+
+  for (const c of current) {
+    const center = cellCenter(c.cell);
+    const fill = c.capacity > 0 ? c.bikes / c.capacity : null;
+    const b = baseByCell.get(c.cell);
+    const trusted = b && b.n >= MIN_SAMPLES && b.days >= MIN_DAYS;
+    const zFill = trusted && fill != null && b.fill_mean != null ? z(fill, b.fill_mean, b.fill_sd, FILL_SD_FLOOR) : null;
+    const zLoad = trusted ? z(c.load, b.load_mean, b.load_sd, LOAD_SD_FLOOR) : null;
+    pulse.cells.push({ cell: c.cell, ...center, fill, z: zFill, load: c.load });
+
+    const reasons: string[] = [];
+    let kind: SurgeKind | null = null;
+    let score = 0;
+    let confidence: Surge["confidence"] = "baseline";
+
+    // Small cells swing on one rebalancing truck, so require a few docks.
+    const enoughDocks = c.capacity >= 20;
+    if (trusted) {
+      if (enoughDocks && zFill != null && zFill >= Z_SURGE) {
+        kind = "arrivals";
+        score = zFill;
+        reasons.push(`Bike docks ${pct(fill!)} full vs ${pct(b.fill_mean!)} usual (z ${zFill.toFixed(1)}): people are arriving`);
+      }
+      if (zLoad != null && zLoad >= Z_SURGE && c.load >= 2) {
+        if (!kind || zLoad > score) kind = "crowding";
+        score = Math.max(score, zLoad) + (reasons.length ? 0.5 : 0);
+        reasons.push(`Transit crowding ${c.load.toFixed(1)} vs ${b.load_mean.toFixed(1)} usual (z ${zLoad.toFixed(1)})`);
+      }
+      if (!kind && enoughDocks && zFill != null && zFill <= -2.5) {
+        kind = "exodus";
+        score = -zFill * 0.6;
+        reasons.push(`Bike docks only ${pct(fill!)} full vs ${pct(b.fill_mean!)} usual: people are leaving`);
+      }
+    } else {
+      // Cold start: no baseline yet, so flag only the obvious outliers.
+      confidence = "learning";
+      if (c.capacity >= 30 && fill != null && fill >= 0.85) {
+        kind = "busy";
+        score = 1 + (fill - 0.85) * 10;
+        reasons.push(`Bike docks ${pct(fill)} full across ${c.stations} stations`);
+      }
+      if (c.load >= 4) {
+        kind ??= "crowding";
+        score = Math.max(score, 1 + c.load / 4);
+        reasons.push(`${c.vehicles} vehicles nearby, crowding load ${c.load.toFixed(1)}`);
+      }
+    }
+
+    if (kind) {
+      surges.push({
+        id: c.cell,
+        kind,
+        place: placeName(center),
+        ...center,
+        score,
+        confidence,
+        reasons,
+        alerts: [],
+        events: [],
+      });
+    }
+  }
+
+  // MBTA alerts like "detoured due to the parade" are direct evidence of an event.
+  const byLabel = new Map<string, typeof alertRows>();
+  for (const a of alertRows) {
+    const key = a.label ?? a.id;
+    byLabel.set(key, [...(byLabel.get(key) ?? []), a]);
+  }
+  for (const [label, group] of byLabel) {
+    const lat = group.reduce((n, a) => n + a.lat, 0) / group.length;
+    const lon = group.reduce((n, a) => n + a.lon, 0) / group.length;
+    const alerts = group.map((a) => ({
+      header: a.header,
+      label: a.label,
+      endsAt: a.ends_at ? new Date(a.ends_at).toISOString() : null,
+    }));
+    const near = surges.find((s) => distanceKm(s, { lat, lon }) < NEARBY_KM);
+    if (near) {
+      near.alerts.push(...alerts);
+      near.score += 1;
+      near.reasons.push(`MBTA: service changed for ${label}`);
+    } else {
+      surges.push({
+        id: `alert:${label}`,
+        kind: "event",
+        place: placeName({ lat, lon }),
+        lat,
+        lon,
+        score: 3 + Math.max(...group.map((a) => a.severity)) / 5,
+        confidence: "alert",
+        reasons: [`MBTA rerouted service for ${label}`],
+        alerts,
+        events: [],
+      });
+    }
+  }
+
+  const now = at.getTime();
+  const happening = events.filter((e) => {
+    const t = Date.parse(e.start);
+    return t > now - 3 * 3600_000 && t < now + 3 * 3600_000;
+  });
+  for (const s of surges) {
+    s.events = happening.filter((e) => distanceKm(s, e) < NEARBY_KM);
+    if (s.events.length && s.confidence !== "learning") s.score += 0.5;
+    if (here) s.distanceKm = distanceKm(here, s);
+  }
+
+  // Nearby surges matter more; a 3km walk halves the rank.
+  const rank = (s: Surge) => (s.distanceKm == null ? s.score : s.score / (1 + s.distanceKm / 3));
+  pulse.surges = surges.sort((a, b) => rank(b) - rank(a)).slice(0, 25);
+  pulse.events = events
+    .filter((e) => Date.parse(e.start) > Date.now() - 2 * 3600_000)
+    .map((e) => (here ? { ...e, distanceKm: distanceKm(here, e) } : e))
+    .slice(0, 40);
+  return pulse;
+}

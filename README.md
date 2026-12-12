@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Boston Pulse
 
-## Getting Started
+A personal surge detector for Boston. Every 10 minutes it saves a snapshot of the city (Bluebikes dock levels, MBTA vehicle crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
 
-First, run the development server:
+## How it works
+
+| Signal | Source | What it tells you |
+|---|---|---|
+| Dock fill per ~650m cell | Bluebikes GBFS | Docks filling up means people are arriving; emptying means they're leaving |
+| Crowding load per cell | MBTA v3 `/vehicles` occupancy (buses + per-carriage for subway) | Packed transit near a spot |
+| Event alerts | MBTA `/alerts` with cause `SPECIAL_EVENT`, `PARADE`, `DEMONSTRATION`, … | Direct evidence of an event, e.g. "detoured due to National Jacky Liang Day" |
+| Bus delays | MBTA traffic alerts | Citywide traffic index |
+| Weather | NWS | Context |
+| Ticketed events (optional) | Ticketmaster Discovery | Explains surges that happen near a venue |
+
+**Surge score.** A z-score of the current value compared with the cell's history for the same weekday/weekend type and ±30 minutes, over the last 42 days. A surge is z ≥ 2. A cell needs ≥6 samples from ≥2 days before its z-score is used. Until then it runs in **learning mode**, where only obvious hotspots (docks ≥85% full, heavy crowding) and MBTA event alerts show up. When a location is available, results are ranked by `score / (1 + km / 3)`.
+
+Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (data sources), `src/components/*` (UI).
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev            # http://localhost:3000
+npm run collect:loop   # in a second terminal: snapshot every 10 minutes
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pglite`. Opening the page also takes a snapshot if the newest one is more than 12 minutes old.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy to Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
+2. Set `CRON_SECRET` to any random string. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
+3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` handles the rest.
+   - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Each snapshot is about 450 rows. Rows older than 180 days are deleted.
