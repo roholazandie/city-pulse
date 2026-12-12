@@ -1,4 +1,4 @@
-import webpush, { type PushSubscription } from "web-push";
+import { sendNotification, setVapidDetails, type PushSubscription } from "web-push";
 import type { Db } from "./db";
 
 export interface PushPayload {
@@ -29,7 +29,7 @@ function configure(): boolean {
   if (configured) return true;
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = process.env;
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return false;
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "https://boston-pulse.vercel.app", VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  setVapidDetails(process.env.VAPID_SUBJECT ?? "https://boston-pulse.vercel.app", VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
   return (configured = true);
 }
 
@@ -41,7 +41,7 @@ export async function subscribers(db: Db): Promise<Subscriber[]> {
 export async function send(db: Db, sub: Subscriber, payload: PushPayload): Promise<boolean> {
   if (!configure()) throw new Error("VAPID keys are not configured");
   try {
-    await webpush.sendNotification(sub.subscription, JSON.stringify(payload), { TTL: 3600, urgency: "normal" });
+    await sendNotification(sub.subscription, JSON.stringify(payload), { TTL: 3600, urgency: "normal" });
     return true;
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode;
