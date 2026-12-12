@@ -10,18 +10,19 @@ export interface Page {
   dates: string[];
 }
 
-/** Listing pages to read. Add a site here and the LLM handles its format. */
-export function listingPages(today: string, tomorrow: string): Page[] {
-  const bc = (d: string) => {
+/** Listing pages to read, one per site per date. Add a site here and the LLM handles its format. */
+export function listingPages(dates: string[]): Page[] {
+  return dates.flatMap((d) => {
     const [y, m, day] = d.split("-").map(Number);
-    return `https://www.thebostoncalendar.com/events?date=${d}&day=${day}&month=${m}&year=${y}`;
-  };
-  return [
-    { source: "The Boston Calendar", url: bc(today), dates: [today] },
-    { source: "The Boston Calendar", url: bc(tomorrow), dates: [tomorrow] },
-    { source: "Eventbrite", url: "https://www.eventbrite.com/d/ma--boston/events--today/", dates: [today] },
-    { source: "Eventbrite", url: "https://www.eventbrite.com/d/ma--boston/events--tomorrow/", dates: [tomorrow] },
-  ];
+    return [
+      {
+        source: "The Boston Calendar",
+        url: `https://www.thebostoncalendar.com/events?date=${d}&day=${day}&month=${m}&year=${y}`,
+        dates: [d],
+      },
+      { source: "Eventbrite", url: `https://www.eventbrite.com/d/ma--boston/all-events/?start_date=${d}&end_date=${d}`, dates: [d] },
+    ];
+  });
 }
 
 export interface PageContent {

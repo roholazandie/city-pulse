@@ -20,20 +20,39 @@ export interface PulseEvent {
   distanceKm?: number;
 }
 
+const COLUMNS = `id, title, start_at, end_at, all_day, venue, neighborhood, lat, lon, url, price, category, interest, why,
+                 pick_why, sources, pick_rank`;
+const ORDER = "order by pick_rank asc nulls last, interest desc nulls last, start_at";
+
 /** Events that are on now or start within the next ~30 hours, editor's picks first. */
 export async function upcomingEvents(db: Db, now: Date): Promise<PulseEvent[]> {
   const rows = await db.query<Record<string, never>>(
-    `select id, title, start_at, end_at, all_day, venue, neighborhood, lat, lon, url, price, category, interest, why,
-            pick_why, sources, pick_rank
-     from events
+    `select ${COLUMNS} from events
      where merged_into is null
        and coalesce(end_at, start_at + interval '3 hours') > $1
        and start_at < $1::timestamptz + interval '30 hours'
-     order by pick_rank asc nulls last, interest desc nulls last, start_at
-     limit 200`,
+     ${ORDER} limit 200`,
     [now],
   );
-  return rows.map((r) => ({
+  return rows.map(toEvent);
+}
+
+/** Events starting on a Boston-local date (YYYY-MM-DD), hiding ones that are already over. */
+export async function eventsOn(db: Db, date: string, now: Date): Promise<PulseEvent[]> {
+  const rows = await db.query<Record<string, never>>(
+    `select ${COLUMNS} from events
+     where merged_into is null
+       and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
+       and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
+       and coalesce(end_at, start_at + interval '3 hours') > $2
+     ${ORDER} limit 300`,
+    [date, now],
+  );
+  return rows.map(toEvent);
+}
+
+function toEvent(r: Record<string, never>): PulseEvent {
+  return {
     id: r.id,
     name: r.title,
     start: new Date(r.start_at).toISOString(),
@@ -50,5 +69,5 @@ export async function upcomingEvents(db: Db, now: Date): Promise<PulseEvent[]> {
     why: r.pick_why ?? r.why,
     sources: r.sources,
     pickRank: r.pick_rank,
-  }));
+  };
 }

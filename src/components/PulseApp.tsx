@@ -185,7 +185,7 @@ export default function PulseApp() {
         </section>
       )}
 
-      {pulse && tab === "events" && <EventsView events={pulse.events} updatedAt={pulse.eventsAt} />}
+      {pulse && tab === "events" && <EventsView here={here} updatedAt={pulse.eventsAt} />}
 
       {pulse && tab === "map" && (
         <section className="mt-4 h-[65vh] min-h-80 overflow-hidden rounded-xl border border-border">
@@ -293,15 +293,85 @@ const CATEGORY_LABEL: Record<string, string> = {
   other: "Other",
 };
 
-function EventsView({ events, updatedAt }: { events: PulseEvent[]; updatedAt: string | null }) {
+const EVENT_DAYS = 7;
+
+/** The next few Boston-local dates as YYYY-MM-DD with short labels. */
+function upcomingDays(): { date: string; label: string }[] {
+  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...opts }).format(d);
+  return Array.from({ length: EVENT_DAYS }, (_, i) => {
+    const d = new Date(Date.now() + i * 24 * 3600_000);
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
+    const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${fmt(d, { weekday: "short" })} ${fmt(d, { day: "numeric" })}`;
+    return { date, label };
+  });
+}
+
+async function fetchEvents(date: string, here: Here): Promise<PulseEvent[]> {
+  const qs = new URLSearchParams({ date });
+  if (here) {
+    qs.set("lat", here.lat.toFixed(3));
+    qs.set("lon", here.lon.toFixed(3));
+  }
+  const res = await fetch(`/api/events?${qs}`, { cache: "no-store" });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error ?? res.statusText);
+  return json.events;
+}
+
+function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null }) {
+  const days = upcomingDays();
+  const [date, setDate] = useState(days[0].date);
+  const [loaded, setLoaded] = useState<{ key: string; events: PulseEvent[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
   const [freeOnly, setFreeOnly] = useState(false);
 
+  const key = `${date}|${here?.lat.toFixed(3)}|${here?.lon.toFixed(3)}`;
+  useEffect(() => {
+    let live = true;
+    fetchEvents(date, here).then(
+      (events) => live && (setLoaded({ key, events }), setError(null)),
+      (err) => live && setError(String(err)),
+    );
+    return () => {
+      live = false;
+    };
+    // `key` covers date and rounded location; refetching on every GPS jitter isn't worth it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const dayPicker = (
+    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm">
+      {days.map((d) => (
+        <button
+          key={d.date}
+          onClick={() => setDate(d.date)}
+          className={`shrink-0 rounded-lg px-3 py-1.5 ${d.date === date ? "bg-foreground text-background font-medium" : "bg-surface border border-border text-muted"}`}
+        >
+          {d.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const events = loaded?.key === key ? loaded.events : null;
+  if (!events) {
+    return (
+      <section className="mt-4 flex flex-col gap-3">
+        {dayPicker}
+        <p className="p-6 text-center text-muted">{error ? `⚠ ${error}` : "Loading events…"}</p>
+      </section>
+    );
+  }
   if (!events.length) {
     return (
-      <p className="mt-4 rounded-xl border border-border bg-surface p-6 text-center text-muted">
-        {updatedAt ? "No upcoming events found." : "Event listings haven't been gathered yet."}
-      </p>
+      <section className="mt-4 flex flex-col gap-3">
+        {dayPicker}
+        <p className="rounded-xl border border-border bg-surface p-6 text-center text-muted">
+          {updatedAt ? "No events found for this day yet." : "Event listings haven't been gathered yet."}
+        </p>
+      </section>
     );
   }
 
@@ -312,6 +382,7 @@ function EventsView({ events, updatedAt }: { events: PulseEvent[]; updatedAt: st
 
   return (
     <section className="mt-4 flex flex-col gap-3">
+      {dayPicker}
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm">
         <Chip active={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
           Free

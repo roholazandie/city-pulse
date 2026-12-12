@@ -65,14 +65,14 @@ const Curation = z.object({
     .describe("Groups of ids that are the same real-world event"),
   picks: z
     .array(z.object({ id: z.string(), why: z.string().describe("max 120 chars") }))
-    .describe("Best events, best first, at most 15"),
+    .describe("Up to 5 best events per day, grouped by day, best first within each day"),
 });
 export type Curation = z.infer<typeof Curation>;
 
 const CURATE_SYSTEM = `You are the editor of a personal Boston events feed. You get every upcoming event gathered from several listing sites, each with an id, time, venue, category, how many independent sources list it, and a first-pass interest score.
 
 1. Find duplicates: entries that describe the same real-world event (same thing, same day, compatible time and venue) even when titles differ. Keep the most complete entry.
-2. Pick the best events for the next day and a half, best first. Favor things that are genuinely notable or rare, corroborated by several sources, happening soon, and suited to the weather. Mix categories rather than listing ten of one kind. Each why should say concretely what makes it worth going.`;
+2. For each day, pick up to 5 of its best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip events today that have already started or ended, and anything well outside Greater Boston. Mix categories rather than picking five of one kind. Each why should say concretely what makes it worth going, and refer to the day correctly relative to "Now".`;
 
 export interface Usage {
   calls: number;
