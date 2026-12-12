@@ -97,6 +97,21 @@ const SCHEMA = [
      summary jsonb not null
    )`,
   `alter table source_pages add column if not exists links jsonb`,
+  `create table if not exists push_subscriptions (
+     endpoint text primary key,
+     subscription jsonb not null,
+     lat double precision,
+     lon double precision,
+     digest boolean not null default true,
+     surges boolean not null default true,
+     created_at timestamptz not null default now(),
+     updated_at timestamptz not null default now()
+   )`,
+  // One row per notification sent, so the same alert isn't repeated.
+  `create table if not exists push_log (
+     key text primary key,
+     sent_at timestamptz not null
+   )`,
   // Repair rows written before jsonb params were cast (they were stored as JSON strings).
   `update events set sources = (sources #>> '{}')::jsonb where jsonb_typeof(sources) = 'string'`,
   `update source_pages set events = (events #>> '{}')::jsonb where jsonb_typeof(events) = 'string'`,

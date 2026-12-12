@@ -1,4 +1,7 @@
 import { collect } from "@/lib/collect";
+import { getDb } from "@/lib/db";
+import { notifySurges } from "@/lib/notify";
+import { getPulse } from "@/lib/surge";
 
 export const maxDuration = 60;
 
@@ -10,7 +13,16 @@ export async function GET(request: Request) {
   }
   const force = new URL(request.url).searchParams.has("force");
   try {
-    return Response.json(await collect({ force }));
+    const result = await collect({ force });
+    let alerts = 0;
+    if (!result.skipped) {
+      // A failed alert shouldn't fail the snapshot that was already saved.
+      alerts = await (async () => notifySurges(await getDb(), await getPulse()))().catch((err) => {
+        result.errors.push(`notify: ${err}`);
+        return 0;
+      });
+    }
+    return Response.json({ ...result, alerts });
   } catch (err) {
     return Response.json({ error: String(err) }, { status: 500 });
   }

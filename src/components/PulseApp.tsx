@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import type { PulseEvent } from "@/lib/events";
 import type { Pulse, Surge } from "@/lib/surge";
+import Alerts from "./Alerts";
 import { KIND } from "./kinds";
 
 const PulseMap = dynamic(() => import("./PulseMap"), {
@@ -45,6 +46,7 @@ export default function PulseApp() {
   const [loading, setLoading] = useState(false);
   const [here, setHere] = useState<Here>(null);
   const [tab, setTab] = useState<"list" | "events" | "map">("list");
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
   const load = useCallback(
     (loc: Here) =>
@@ -107,14 +109,29 @@ export default function PulseApp() {
             {here ? " · near you" : " · location off"}
           </p>
         </div>
-        <button
-          onClick={refresh}
-          disabled={loading}
-          className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm disabled:opacity-50"
-        >
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setAlertsOpen(!alertsOpen)}
+            aria-label="Alerts"
+            aria-expanded={alertsOpen}
+            className={`grid size-8 place-items-center rounded-full border bg-surface ${alertsOpen ? "border-accent text-accent" : "border-border"}`}
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+            </svg>
+          </button>
+          <button
+            onClick={refresh}
+            disabled={loading}
+            className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm disabled:opacity-50"
+          >
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </header>
+
+      <Alerts here={here} open={alertsOpen} />
 
       {pulse && (
         <section className="mt-4 grid grid-cols-2 gap-2 text-sm">

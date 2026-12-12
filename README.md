@@ -27,6 +27,15 @@ Once a day (7 AM Boston), `/api/ingest` reads the listing sites for the next 7 d
 
 `EVENTS_MODEL` sets the model (default `claude-haiku-4-5`). Each run's page counts, errors and token usage are saved in `ingest_runs`.
 
+## Push notifications
+
+Tap the bell in the app to turn on alerts. On iPhone this only works once the app has been added to the Home Screen (iOS 16.4+).
+
+- **Morning digest:** today's top 3 picks, sent after the daily event run.
+- **Surges near me:** strong surges within 5 km of your last known location (baseline score ≥ 3, or an MBTA event alert). Sent at most once per place per day, and only between 8 AM and 10 PM.
+
+Notifications use Web Push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). Subscriptions are stored in `push_subscriptions`, and `push_log` keeps the same alert from going out twice.
+
 Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (live data sources), `src/lib/ingest/*` (event listings pipeline), `src/components/*` (UI).
 
 ## Run locally
