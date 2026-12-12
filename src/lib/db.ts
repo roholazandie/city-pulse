@@ -96,6 +96,11 @@ const SCHEMA = [
      ts timestamptz primary key,
      summary jsonb not null
    )`,
+  // Repair rows written before jsonb params were cast (they were stored as JSON strings).
+  `update events set sources = (sources #>> '{}')::jsonb where jsonb_typeof(sources) = 'string'`,
+  `update source_pages set events = (events #>> '{}')::jsonb where jsonb_typeof(events) = 'string'`,
+  `update ingest_runs set summary = (summary #>> '{}')::jsonb where jsonb_typeof(summary) = 'string'`,
+  `update collections set sources = (sources #>> '{}')::jsonb where jsonb_typeof(sources) = 'string'`,
 ];
 
 declare global {
@@ -106,7 +111,7 @@ async function connect(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   let db: Db;
   if (url) {
-    const sql = postgres(url, { max: 3, idle_timeout: 20, prepare: false });
+    const sql = postgres(url, { max: 3, idle_timeout: 20, prepare: false, onnotice: () => {} });
     db = { query: (text, params = []) => sql.unsafe(text, params as never[]) as never };
   } else {
     if (process.env.VERCEL) {

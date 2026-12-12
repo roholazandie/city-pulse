@@ -104,8 +104,8 @@ async function extractPage(
   };
   const events = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
   await db.query(
-    `insert into source_pages (url, source, hash, events, fetched_at) values ($1,$2,$3,$4,now())
-     on conflict (url) do update set hash = $3, events = $4, fetched_at = now()`,
+    `insert into source_pages (url, source, hash, events, fetched_at) values ($1,$2,$3,$4::text::jsonb,now())
+     on conflict (url) do update set hash = $3, events = $4::text::jsonb, fetched_at = now()`,
     [page.url, page.source, hash, JSON.stringify(events)],
   );
   return { events, cached: false };
@@ -228,9 +228,9 @@ export async function ingestEvents(): Promise<IngestSummary> {
     await db.query(
       `insert into events (id, title, start_at, end_at, all_day, venue, address, neighborhood, url, price, category,
                            interest, why, sources, source_count, first_seen, last_seen)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now(),now())
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::text::jsonb,$15,now(),now())
        on conflict (id) do update set title = $2, start_at = $3, end_at = $4, all_day = $5, venue = $6, address = $7,
-         neighborhood = $8, url = $9, price = $10, category = $11, interest = $12, why = $13, sources = $14,
+         neighborhood = $8, url = $9, price = $10, category = $11, interest = $12, why = $13, sources = $14::text::jsonb,
          source_count = $15, last_seen = now()`,
       [r.id, r.title, r.start_at, r.end_at, r.all_day, r.venue, r.address, r.neighborhood, r.url, r.price, r.category,
         r.interest, r.why, JSON.stringify(r.sources), sourceCount],
@@ -249,7 +249,7 @@ export async function ingestEvents(): Promise<IngestSummary> {
     summary.errors.push(`geocode: ${err}`);
   }
 
-  await db.query("insert into ingest_runs (ts, summary) values ($1,$2)", [now, JSON.stringify(summary)]);
+  await db.query("insert into ingest_runs (ts, summary) values ($1,$2::text::jsonb)", [now, JSON.stringify(summary)]);
   return summary;
 }
 
@@ -290,7 +290,7 @@ Weather: ${weather.map((w) => `${w.name}: ${w.detail}`).join(" ") || "unknown"}`
       await db.query("update events set merged_into = $2 where id = $1", [id, keep.id]);
       summary.merged++;
     }
-    await db.query("update events set sources = $2, source_count = $3 where id = $1", [
+    await db.query("update events set sources = $2::text::jsonb, source_count = $3 where id = $1", [
       keep.id,
       JSON.stringify(keep.sources),
       new Set(keep.sources.map((s) => s.source)).size,

@@ -108,7 +108,7 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
     result.eventAlerts = eventAlerts.length;
   }
 
-  await db.query("insert into collections (ts, slot, dow, sources) values ($1,$2,$3,$4)", [
+  await db.query("insert into collections (ts, slot, dow, sources) values ($1,$2,$3,$4::text::jsonb)", [
     now,
     slot,
     dow,
