@@ -255,7 +255,7 @@ export async function ingestEvents(): Promise<IngestSummary> {
   }
 
   try {
-    await curate(db, now, DAYS, summary);
+    await curate(db, now, dates, summary);
   } catch (err) {
     summary.errors.push(`curate: ${err}`);
   }
@@ -269,62 +269,68 @@ export async function ingestEvents(): Promise<IngestSummary> {
   return summary;
 }
 
-/** Second pass: the model merges duplicates the title heuristic missed and picks the best events. */
-async function curate(db: Db, now: Date, days: number, summary: IngestSummary) {
-  const rows = await db.query<EventRow & { source_count: number }>(
-    `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
-     from events
-     where merged_into is null
-       and coalesce(end_at, start_at + interval '3 hours') > $1
-       and start_at < $1::timestamptz + make_interval(days => $2)
-     order by interest desc nulls last limit 700`,
-    [now, days],
-  );
-  if (!rows.length) return;
-
+/**
+ * Second pass, one call per day: the model merges duplicates the title heuristic
+ * missed and picks the day's best events. Small per-day lists keep Haiku on task.
+ */
+async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary) {
   const weather = await fetchWeather().catch(() => []);
-  const context = `Now: ${now.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "full", timeStyle: "short" })}
-Weather: ${weather.map((w) => `${w.name}: ${w.detail}`).join(" ") || "unknown"}`;
+  const weatherLine = `Weather: ${weather.map((w) => `${w.name}: ${w.detail}`).join(" ") || "unknown"}`;
+  const nowLine = `Now: ${now.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "full", timeStyle: "short" })}`;
   const fmt = (iso: string) =>
-    new Date(iso).toLocaleString("en-US", {
-      timeZone: "America/New_York",
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  const lines = rows.map((r) =>
-    [r.id, r.all_day ? `${fmt(r.start_at).split(",").slice(0, 2).join(",")}, all day` : fmt(r.start_at), r.title, r.venue ?? "?", r.category, r.price, r.source_count, r.interest].join(
-      " | ",
-    ),
-  );
+    new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 
-  const result = await curateEvents(lines, context, summary.usage);
-  const byId = new Map(rows.map((r) => [r.id, r]));
-
-  for (const group of result.duplicates) {
-    const keep = byId.get(group.keep);
-    if (!keep) continue;
-    for (const id of group.drop) {
-      const drop = byId.get(id);
-      if (!drop || id === keep.id) continue;
-      for (const s of drop.sources) if (!keep.sources.some((k) => k.url === s.url)) keep.sources.push(s);
-      await db.query("update events set merged_into = $2 where id = $1", [id, keep.id]);
-      summary.merged++;
+  const results = await mapLimit(dates, 4, async (date) => {
+    // Today's events that have already started can't be recommended, so they aren't offered.
+    const rows = await db.query<EventRow & { source_count: number }>(
+      `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
+       from events
+       where merged_into is null
+         and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
+         and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
+         and (all_day or start_at > $2)
+       order by interest desc nulls last limit 250`,
+      [date, now],
+    );
+    if (!rows.length) return { rows, result: null };
+    const day = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+    const context = `${nowLine}\nDay to curate: ${day}${date === dates[0] ? " (today)" : ""}\n${weatherLine}`;
+    const lines = rows.map((r) =>
+      [r.id, r.all_day ? "all day" : fmt(r.start_at), r.title, r.venue ?? "?", r.category, r.price, r.source_count, r.interest].join(" | "),
+    );
+    try {
+      return { rows, result: await curateEvents(lines, context, summary.usage) };
+    } catch (err) {
+      summary.errors.push(`curate ${date}: ${err}`);
+      return { rows, result: null };
     }
-    await db.query("update events set sources = $2::text::jsonb, source_count = $3 where id = $1", [
-      keep.id,
-      JSON.stringify(keep.sources),
-      new Set(keep.sources.map((s) => s.source)).size,
-    ]);
-  }
+  });
 
   await db.query("update events set pick_rank = null, pick_why = null where pick_rank is not null");
-  let rank = 0;
-  for (const p of result.picks) {
-    if (!byId.has(p.id)) continue;
-    await db.query("update events set pick_rank = $2, pick_why = $3 where id = $1", [p.id, ++rank, p.why]);
+  for (const { rows, result } of results) {
+    if (!result) continue;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const group of result.duplicates) {
+      const keep = byId.get(group.keep);
+      if (!keep) continue;
+      for (const id of group.drop) {
+        const drop = byId.get(id);
+        if (!drop || id === keep.id) continue;
+        for (const s of drop.sources) if (!keep.sources.some((k) => k.url === s.url)) keep.sources.push(s);
+        await db.query("update events set merged_into = $2 where id = $1", [id, keep.id]);
+        summary.merged++;
+      }
+      await db.query("update events set sources = $2::text::jsonb, source_count = $3 where id = $1", [
+        keep.id,
+        JSON.stringify(keep.sources),
+        new Set(keep.sources.map((s) => s.source)).size,
+      ]);
+    }
+    let rank = 0;
+    for (const p of result.picks.slice(0, 5)) {
+      if (!byId.has(p.id)) continue;
+      await db.query("update events set pick_rank = $2, pick_why = $3 where id = $1", [p.id, ++rank, p.why]);
+      summary.picks++;
+    }
   }
-  summary.picks = rank;
 }

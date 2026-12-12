@@ -22,7 +22,7 @@ Once a day (7 AM Boston), `/api/ingest` reads the listing sites for the next 7 d
 1. **Read.** When a page has schema.org JSON-LD, that's used. Otherwise the page is flattened to plain text, and links are replaced with short ids (`[L12]`). Nothing depends on the page layout, so a site redesign doesn't break it.
 2. **Extract.** Claude turns each chunk into typed records: time, venue, category, price, a 1–10 interest score and a one-line "why". Today's page is only re-read when its events change. Pages for later days are re-read at most every 3 days, so a normal daily run sends only a page or two to Claude.
 3. **Merge.** Listings with similar titles on the same day, at most 2 hours apart, are combined into one event. Each event keeps the list of sites that listed it, so `source_count` shows how many sources confirm it.
-4. **Curate.** Claude gets the week's events plus the weather. It merges duplicates the title matching missed and chooses up to 5 top picks per day, each with a reason.
+4. **Curate.** For each day, Claude gets that day's events plus the weather. It merges duplicates the title matching missed and chooses up to 5 top picks, each with a reason. Today's events that have already started are left out.
 5. **Geocode.** Venues are looked up with OpenStreetMap Nominatim (at most 20 new venues per run) and cached in `venues`, so events show on the map and can explain nearby surges.
 
 `EVENTS_MODEL` sets the model (default `claude-haiku-4-5`). Each run's page counts, errors and token usage are saved in `ingest_runs`.
