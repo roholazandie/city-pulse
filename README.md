@@ -17,7 +17,7 @@ A personal surge detector for Boston. Every 10 minutes it saves a snapshot of th
 
 ## Event listings
 
-Once a day (7 AM Boston), `/api/ingest` reads the listing sites for the next 7 days (`EVENTS_DAYS`): The Boston Calendar and Eventbrite, one page per site per day, plus Ticketmaster if `TICKETMASTER_API_KEY` is set. It stores the results in the `events` table:
+Once a day (7 AM Boston), `/api/ingest` reads the listing sites for the next 7 days (`EVENTS_DAYS`): The Boston Calendar, Eventbrite and the Boston Public Library (one page per site per day); the MIT and Northeastern calendars (Localist feeds) and boston.gov events (one page each for the whole week); plus Ticketmaster if `TICKETMASTER_API_KEY` is set. It stores the results in the `events` table:
 
 1. **Read.** When a page has schema.org JSON-LD, that's used. Otherwise the page is flattened to plain text, and links are replaced with short ids (`[L12]`). Nothing depends on the page layout, so a site redesign doesn't break it.
 2. **Extract.** Claude turns each chunk (about 12k characters, roughly 60 listings) into typed records: time, venue, category, price, a 1–10 interest score and a one-line "why". Each re-read keeps events that earlier runs found on the same page, since a single pass can miss some. Today's page is only re-read when its events change; running the ingest workflow by hand with **fresh** re-reads it anyway. Pages for later days are re-read at most every 3 days, so a normal daily run sends only a page or two to Claude.
@@ -55,6 +55,10 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
    - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
+
+## Taste
+
+Thumbs up or down on any event, and hide whole categories under **Tune** on the Events tab. Hidden categories disappear from the lists right away. The next daily curation leaves out hidden categories and thumbed-down events, and gets your recent likes and dislikes as context (`event_feedback`, `taste`).
 
 ## Plans and getting there
 

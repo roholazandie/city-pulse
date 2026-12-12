@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getDb, type Db } from "../db";
 import { localDate } from "../geo";
 import { fetchWeather } from "../sources/weather";
+import { tasteSummary } from "../taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "./geocode";
 import { chunk } from "./html";
 import { curateEvents, extractEvents, suggestVenueAddresses, type ExtractedEvent, type Usage } from "./llm";
@@ -332,6 +333,11 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
   const nowLine = `Now: ${now.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "full", timeStyle: "short" })}`;
   const fmt = (iso: string) =>
     new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+  // Muted categories and thumbed-down events are never offered; likes and dislikes steer the rest.
+  const taste = await tasteSummary(db);
+  const disliked = new Set(
+    (await db.query<{ event_id: string }>("select event_id from event_feedback where vote < 0")).map((r) => r.event_id),
+  );
 
   const results = await mapLimit(dates, 4, async (date) => {
     // Today's events that have already started can't be recommended, so they aren't offered.
@@ -344,10 +350,12 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
          and (all_day or start_at > $2)
        order by interest desc nulls last limit 250`,
       [date, now],
-    );
+    ).then((all) => all.filter((r) => !disliked.has(r.id) && !taste.muted.has(r.category ?? "other")));
     if (!rows.length) return { rows, result: null };
     const day = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-    const context = `${nowLine}\nDay to curate: ${day}${date === dates[0] ? " (today)" : ""}\n${weatherLine}`;
+    const context = [nowLine, `Day to curate: ${day}${date === dates[0] ? " (today)" : ""}`, weatherLine, taste.text]
+      .filter(Boolean)
+      .join("\n");
     const lines = rows.map((r) =>
       [r.id, r.all_day ? "all day" : fmt(r.start_at), r.title, r.venue ?? "?", r.category, r.price, r.source_count, r.interest].join(" | "),
     );

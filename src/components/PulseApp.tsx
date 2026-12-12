@@ -133,10 +133,10 @@ export default function PulseApp() {
     <>
       <header className="sticky top-0 z-[1000] border-b border-border/70 bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-2.5">
-          <LogoMark size={34} />
+          <LogoMark size={46} />
           <div className="min-w-0 flex-1 leading-none">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-accent">Boston</div>
-            <div className="mt-0.5 font-display text-[22px] font-bold tracking-tight [font-stretch:80%]">Pulse</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-accent">Boston</div>
+            <div className="mt-0.5 font-display text-[27px] font-bold tracking-tight [font-stretch:80%]">Pulse</div>
           </div>
           <IconButton label="Alerts" active={alertsOpen} onClick={() => setAlertsOpen(!alertsOpen)}>
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -536,12 +536,40 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
   const [category, setCategory] = useState<string | null>(null);
   const [freeOnly, setFreeOnly] = useState(false);
   const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [votes, setVotes] = useState<Record<string, number>>({});
+  const [muted, setMuted] = useState<string[]>([]);
+  const [tuning, setTuning] = useState(false);
 
   useEffect(() => {
     fetch(`/api/saved?device=${deviceId()}`)
       .then((r) => r.json())
       .then((j: { ids?: string[] }) => setSaved(new Set(j.ids ?? [])), () => {});
+    fetch(`/api/taste?device=${deviceId()}`)
+      .then((r) => r.json())
+      .then((j: { votes?: Record<string, number>; muted?: string[] }) => {
+        setVotes(j.votes ?? {});
+        setMuted(j.muted ?? []);
+      }, () => {});
   }, []);
+
+  const postTaste = (body: object) =>
+    fetch("/api/taste", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device: deviceId(), ...body }),
+    }).catch(() => {});
+
+  const castVote = (id: string, value: 1 | -1) => {
+    const next = votes[id] === value ? 0 : value;
+    setVotes((prev) => ({ ...prev, [id]: next }));
+    postTaste({ eventId: id, vote: next });
+  };
+
+  const toggleMuted = (c: string) => {
+    const next = muted.includes(c) ? muted.filter((m) => m !== c) : [...muted, c];
+    setMuted(next);
+    postTaste({ muted: next });
+  };
 
   const toggleSave = (id: string) => {
     const on = !saved.has(id);
@@ -557,7 +585,7 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
       body: JSON.stringify({ device: deviceId(), eventId: id }),
     }).catch(() => {});
   };
-  const actions = { here, saved, toggleSave };
+  const actions = { here, saved, toggleSave, votes, castVote };
 
   const key = `${date}|${here?.lat.toFixed(3)}|${here?.lon.toFixed(3)}`;
   useEffect(() => {
@@ -620,7 +648,11 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
   }
 
   const categories = [...new Set(events.map((e) => e.category ?? "other"))].sort();
-  const shown = events.filter((e) => (!category || (e.category ?? "other") === category) && (!freeOnly || e.price === "free"));
+  const shown = events.filter((e) => {
+    const c = e.category ?? "other";
+    if (category ? c !== category : muted.includes(c)) return false;
+    return !freeOnly || e.price === "free";
+  });
   const plans = events.filter((e) => saved.has(e.id)).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const picks = shown.filter((e) => e.pickRank != null).sort((a, b) => (a.pickRank ?? 0) - (b.pickRank ?? 0));
   const rest = shown.filter((e) => e.pickRank == null).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
@@ -629,6 +661,9 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
     <>
       {dayPicker}
       <div className="-mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 pb-1 text-[13px] [scrollbar-width:none]">
+        <Chip active={tuning} onClick={() => setTuning(!tuning)}>
+          Tune{muted.length ? ` · ${muted.length} hidden` : ""}
+        </Chip>
         <Chip active={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
           Free
         </Chip>
@@ -638,6 +673,30 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
           </Chip>
         ))}
       </div>
+
+      {tuning && (
+        <section className="mt-3 rounded-2xl bg-surface p-4 text-sm">
+          <h2 className="font-display text-[17px] font-semibold [font-stretch:92%]">Tune your picks</h2>
+          <p className="mt-1 text-muted">
+            Tap a category to hide it. Thumbs up or down on any event teaches tomorrow&apos;s picks what you like.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5 text-[13px]">
+            {Object.entries(CATEGORY_LABEL).map(([c, label]) => {
+              const hidden = muted.includes(c);
+              return (
+                <button
+                  key={c}
+                  onClick={() => toggleMuted(c)}
+                  aria-pressed={hidden}
+                  className={`rounded-full px-3 py-1.5 font-medium ${hidden ? "bg-surface-2 text-muted line-through" : "bg-surface-2 text-foreground"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {plans.length > 0 && (
         <>
@@ -724,7 +783,13 @@ function EventMeta({ event: e }: { event: PulseEvent }) {
   );
 }
 
-type RowActions = { here: Here; saved: Set<string>; toggleSave: (id: string) => void };
+type RowActions = {
+  here: Here;
+  saved: Set<string>;
+  toggleSave: (id: string) => void;
+  votes: Record<string, number>;
+  castVote: (id: string, value: 1 | -1) => void;
+};
 
 /** A top pick: the rank in State House gold, then the reason it made the list. */
 function PickRow({ event: e, rank, ...actions }: { event: PulseEvent; rank: number } & RowActions) {
@@ -770,7 +835,7 @@ function RemindHint() {
 }
 
 /** Save (star) and Get there, under each event. */
-function EventActions({ event: e, here, saved, toggleSave }: { event: PulseEvent } & RowActions) {
+function EventActions({ event: e, here, saved, toggleSave, votes, castVote }: { event: PulseEvent } & RowActions) {
   const [open, setOpen] = useState(false);
   const isSaved = saved.has(e.id);
   const to = e.lat != null && e.lon != null ? { lat: e.lat, lon: e.lon } : null;
@@ -802,9 +867,36 @@ function EventActions({ event: e, here, saved, toggleSave }: { event: PulseEvent
             Get there
           </button>
         )}
+        <span className="ml-auto flex gap-1">
+          <Thumb up active={votes[e.id] === 1} onClick={() => castVote(e.id, 1)} />
+          <Thumb up={false} active={votes[e.id] === -1} onClick={() => castVote(e.id, -1)} />
+        </span>
       </div>
       {open && to && here && <GetThere from={here} to={to} />}
     </div>
+  );
+}
+
+function Thumb({ up, active, onClick }: { up: boolean; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={up ? "More like this" : "Less like this"}
+      className={`grid size-7 place-items-center rounded-full ${active ? (up ? "bg-accent text-accent-ink" : "bg-foreground text-background") : "text-muted hover:text-foreground"}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className={`size-[15px] ${up ? "" : "rotate-180"}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 18.6 21H7V10l4-8a3 3 0 0 1 4 3.9Z" />
+      </svg>
+    </button>
   );
 }
 

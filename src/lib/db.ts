@@ -125,6 +125,22 @@ const SCHEMA = [
   `alter table venues add column if not exists attempt smallint not null default 1`,
   `alter table venues add column if not exists label text`,
   `alter table venues add column if not exists suggested text`,
+  // Thumbs up/down on events, with a snapshot of what was rated so taste outlives the event row.
+  `create table if not exists event_feedback (
+     device text not null,
+     event_id text not null,
+     vote smallint not null,
+     title text not null,
+     category text,
+     created_at timestamptz not null default now(),
+     primary key (device, event_id)
+   )`,
+  // Categories a device doesn't want picked or shown.
+  `create table if not exists taste (
+     device text primary key,
+     muted jsonb not null default '[]'::jsonb,
+     updated_at timestamptz not null default now()
+   )`,
   // Small key/value store for housekeeping timestamps.
   `create table if not exists meta (
      key text primary key,

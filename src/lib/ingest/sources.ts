@@ -1,5 +1,5 @@
 import { BOSTON } from "../geo";
-import { htmlToText, jsonLdEvents } from "./html";
+import { decode, htmlToText, jsonLdEvents } from "./html";
 
 export const USER_AGENT = "BostonPulse/1.0 (personal event digest; +https://boston-pulse.vercel.app)";
 
@@ -8,21 +8,106 @@ export interface Page {
   url: string;
   /** Dates (YYYY-MM-DD) this page is expected to cover. */
   dates: string[];
+  /** How to read it: a web page (default) or a structured calendar feed. */
+  kind?: "html" | "localist" | "bibliocommons";
 }
 
-/** Listing pages to read, one per site per date. Add a site here and the LLM handles its format. */
+/** Listing pages to read. Add a site here and the LLM handles its format. */
 export function listingPages(dates: string[]): Page[] {
-  return dates.flatMap((d) => {
-    const [y, m, day] = d.split("-").map(Number);
-    return [
-      {
-        source: "The Boston Calendar",
-        url: `https://www.thebostoncalendar.com/events?date=${d}&day=${day}&month=${m}&year=${y}`,
-        dates: [d],
-      },
-      { source: "Eventbrite", url: `https://www.eventbrite.com/d/ma--boston/all-events/?start_date=${d}&end_date=${d}`, dates: [d] },
-    ];
+  const days = dates.length;
+  const feeds: Page[] = [
+    // Localist calendars return a week of structured events in one request.
+    { source: "MIT", url: `https://calendar.mit.edu/api/2/events?days=${days}&pp=100`, dates, kind: "localist" },
+    {
+      source: "Northeastern",
+      url: `https://calendar.northeastern.edu/api/2/events?days=${days}&pp=100`,
+      dates,
+      kind: "localist",
+    },
+    { source: "City of Boston", url: "https://www.boston.gov/events", dates },
+  ];
+  return feeds.concat(
+    dates.flatMap((d) => {
+      const [y, m, day] = d.split("-").map(Number);
+      return [
+        {
+          source: "The Boston Calendar",
+          url: `https://www.thebostoncalendar.com/events?date=${d}&day=${day}&month=${m}&year=${y}`,
+          dates: [d],
+        },
+        {
+          source: "Eventbrite",
+          url: `https://www.eventbrite.com/d/ma--boston/all-events/?start_date=${d}&end_date=${d}`,
+          dates: [d],
+        },
+        {
+          source: "Boston Public Library",
+          url: `https://gateway.bibliocommons.com/v2/libraries/bpl/events?startDate=${d}&endDate=${d}&limit=200`,
+          dates: [d],
+          kind: "bibliocommons" as const,
+        },
+      ];
+    }),
+  );
+}
+
+async function getJson(url: string) {
+  const res = await fetch(url, {
+    headers: { "user-agent": USER_AGENT, accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
   });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json();
+}
+
+const line = (parts: unknown[]) =>
+  parts.map((v) => (v == null ? "" : decode(String(v)).replace(/\s+/g, " ").trim())).join(" | ");
+
+/** Localist (MIT, Northeastern): one line per occurrence. */
+async function readLocalist(page: Page): Promise<PageContent> {
+  const json = await getJson(page.url);
+  const lines: string[] = [];
+  for (const { event: e } of json.events ?? []) {
+    for (const { event_instance: i } of e.event_instances ?? []) {
+      lines.push(
+        line([
+          e.title,
+          i.start,
+          i.end,
+          e.location_name,
+          e.address,
+          e.localist_url,
+          (e.description_text ?? "").slice(0, 160),
+        ]),
+      );
+    }
+  }
+  return { text: lines.join("\n"), links: [] };
+}
+
+/** Bibliocommons (Boston Public Library): one line per program, with its branch. */
+async function readBibliocommons(page: Page): Promise<PageContent> {
+  const json = await getJson(page.url);
+  const locations = json.entities?.locations ?? {};
+  const lines = Object.values(json.entities?.events ?? {}).map((e) => {
+    const d = (e as { id: string; definition: Record<string, string> }).definition;
+    const id = (e as { id: string }).id;
+    const branch = locations[d.branchLocationId]?.name;
+    return line([
+      d.title,
+      d.start,
+      d.end,
+      !branch
+        ? "Boston Public Library"
+        : /library/i.test(branch)
+          ? `${branch}, Boston Public Library`
+          : `${branch} branch, Boston Public Library`,
+      `https://bpl.bibliocommons.com/events/${id}`,
+      (d.description ?? "").replace(/<[^>]+>/g, " ").slice(0, 160),
+    ]);
+  });
+  return { text: lines.join("\n"), links: [] };
 }
 
 export interface PageContent {
@@ -33,6 +118,8 @@ export interface PageContent {
 
 /** Fetches a page and returns what the model should read: JSON-LD records when the site has them, else page text. */
 export async function readPage(page: Page): Promise<PageContent> {
+  if (page.kind === "localist") return readLocalist(page);
+  if (page.kind === "bibliocommons") return readBibliocommons(page);
   const res = await fetch(page.url, {
     headers: { "user-agent": USER_AGENT, accept: "text/html" },
     cache: "no-store",
