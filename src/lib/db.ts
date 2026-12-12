@@ -120,7 +120,6 @@ const SCHEMA = [
      created_at timestamptz not null default now(),
      primary key (device, event_id)
    )`,
-  `alter table push_subscriptions add column if not exists device text`,
   // Geocoding retries: which lookup method last ran, what was searched, and the model's address guess.
   `alter table venues add column if not exists attempt smallint not null default 1`,
   `alter table venues add column if not exists label text`,
@@ -150,6 +149,14 @@ const SCHEMA = [
      mood text,
      plan jsonb not null
    )`,
+  // Net bike arrivals over the last ~30 minutes, and its running baseline.
+  `alter table cell_metrics add column if not exists flow real`,
+  `alter table cell_baselines add column if not exists n_flow int not null default 0`,
+  `alter table cell_baselines add column if not exists mean_flow real`,
+  `alter table cell_baselines add column if not exists var_flow real not null default 0`,
+  // Road traffic from TomTom, when a key is configured.
+  `alter table city_metrics add column if not exists road_jams int`,
+  `alter table city_metrics add column if not exists road_delay_minutes int`,
   // Small key/value store for housekeeping timestamps.
   `create table if not exists meta (
      key text primary key,
@@ -165,6 +172,8 @@ const SCHEMA = [
      created_at timestamptz not null default now(),
      updated_at timestamptz not null default now()
    )`,
+  // Links a subscription to the device's saved events.
+  `alter table push_subscriptions add column if not exists device text`,
   // One row per notification sent, so the same alert isn't repeated.
   `create table if not exists push_log (
      key text primary key,

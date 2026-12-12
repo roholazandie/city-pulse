@@ -314,6 +314,7 @@ function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
   const parts = [
     weather && `${weather.temperature}° ${weather.short.toLowerCase()}`,
     pulse.city && `${pulse.city.trafficAlerts} buses delayed`,
+    pulse.city?.roadJams != null && `${pulse.city.roadJams} road jams`,
     `updated ${ago(pulse.collectedAt)}`,
   ].filter(Boolean);
 
@@ -330,6 +331,12 @@ function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
             <p>
               {pulse.city.trafficAlerts} bus routes are running late, {pulse.city.delayMinutes} minutes in total
               {pulse.city.delayZ != null && `, ${describeZ(pulse.city.delayZ)}`}.
+            </p>
+          )}
+          {pulse.city?.roadJams != null && (
+            <p>
+              {pulse.city.roadJams} traffic jams on Boston roads, adding about {pulse.city.roadDelayMinutes} minutes of
+              delay in total.
             </p>
           )}
           <p>{here ? "Places are sorted by how close they are to you." : "Turn on location to sort places by distance."}</p>

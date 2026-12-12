@@ -1,100 +1,131 @@
 "use client";
 
-import { CircleMarker, MapContainer, Popup, TileLayer, Tooltip } from "react-leaflet";
+import * as maplibregl from "maplibre-gl";
+import { useEffect, useRef, useState } from "react";
 import { BOSTON } from "@/lib/geo";
 import type { Pulse } from "@/lib/surge";
 import { KIND } from "./kinds";
 
-// Esri's full-color street map needs no API key (CARTO's tiles now do). Dark mode dims it with
-// a CSS filter in globals.css rather than switching to a gray basemap.
-const TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+// OpenFreeMap's vector "liberty" style: full color, no API key, and sharp at any zoom or
+// screen density. Night mode dims the map canvas in globals.css; markers are HTML on top,
+// so their colors stay exact.
+const STYLE = "https://tiles.openfreemap.org/styles/liberty";
 
-/** SVG attributes can't read CSS variables, so resolve theme tokens to literal colors. */
+// Served from public/ (copied at build time); bundlers don't emit MapLibre's worker reliably.
+maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+
+type Point = { lat: number; lon: number };
+
+/** Markers are HTML, but colors still come from the theme tokens. */
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 }
 
-/** Blue when emptier than usual, orange when fuller; silver when typical or no baseline yet. */
-function cellColor(z: number | null): string {
-  if (z != null && z >= 1) return token("--t-orange");
-  if (z != null && z <= -1) return token("--t-blue");
-  return token("--t-silver");
+function dot(size: number, fill: string, ring: string, opacity = 1): HTMLElement {
+  const el = document.createElement("div");
+  el.style.cssText = `width:${size}px;height:${size}px;border-radius:50%;background:${fill};border:2px solid ${ring};opacity:${opacity};box-shadow:0 1px 3px rgb(0 0 0/.35);cursor:pointer`;
+  return el;
 }
 
-export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: number; lon: number } | null }) {
-  const center = here ?? BOSTON;
-  return (
-    <MapContainer center={[center.lat, center.lon]} zoom={13} className="h-full w-full" scrollWheelZoom>
-      <TileLayer url={TILES} maxZoom={18} attribution="Esri, HERE, Garmin, &copy; OpenStreetMap contributors" />
-      {/* Only cells that differ from their usual level; typical ones would just be noise. */}
-      {pulse.cells
-        .filter((c) => c.z != null && Math.abs(c.z) >= 1)
-        .map((c) => (
-          <CircleMarker
-            key={c.cell}
-            center={[c.lat, c.lon]}
-            radius={4 + Math.min(6, Math.abs(c.z ?? 0) * 2)}
-            pathOptions={{ color: cellColor(c.z), fillOpacity: 0.35, weight: 1 }}
-          >
-            <Tooltip>
-              {c.fill != null ? `Docks ${Math.round(c.fill * 100)}% full` : "No bike docks"}
-              {c.z != null && ` (z ${c.z.toFixed(1)})`} · crowding {c.load.toFixed(1)}
-            </Tooltip>
-          </CircleMarker>
-        ))}
-      {pulse.surges.map((s) => (
-        <CircleMarker
-          key={s.id}
-          center={[s.lat, s.lon]}
-          radius={10 + Math.min(10, s.score * 2)}
-          pathOptions={{
-            color: token(KIND[s.kind].line),
-            fillColor: token(KIND[s.kind].line),
-            fillOpacity: 0.55,
-            weight: 2,
-          }}
-        >
-          <Popup>
-            <strong>{s.place}</strong>
-            <br />
-            {KIND[s.kind].label} · signal {s.score.toFixed(1)}
-            {s.reasons.map((r) => (
-              <div key={r}>{r}</div>
-            ))}
-          </Popup>
-        </CircleMarker>
-      ))}
-      {pulse.events.map((e) =>
-        e.lat == null || e.lon == null ? null : (
-          <CircleMarker
-            key={e.id}
-            center={[e.lat, e.lon]}
-            radius={e.pickRank != null ? 7 : 4}
-            pathOptions={{
-              color: token("--gold"),
-              fillColor: token(e.pickRank != null ? "--gold" : "--muted"),
-              fillOpacity: 0.85,
-              weight: 1,
-            }}
-          >
-            <Popup>
-              <strong>{e.name}</strong>
-              <br />
-              {e.venue} · {new Date(e.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-              {e.why && <div>{e.why}</div>}
-            </Popup>
-          </CircleMarker>
-        ),
-      )}
-      {here && (
-        <CircleMarker
-          center={[here.lat, here.lon]}
-          radius={7}
-          pathOptions={{ color: "#ffffff", fillColor: token("--accent"), fillOpacity: 1, weight: 3 }}
-        >
-          <Tooltip>You</Tooltip>
-        </CircleMarker>
-      )}
-    </MapContainer>
-  );
+/** Popup content built with textContent: event names come from scraped sites. */
+function card(title: string, lines: string[]): HTMLElement {
+  const el = document.createElement("div");
+  const h = document.createElement("strong");
+  h.textContent = title;
+  el.append(h);
+  for (const l of lines) {
+    const p = document.createElement("div");
+    p.textContent = l;
+    el.append(p);
+  }
+  return el;
+}
+
+const time = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+
+export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | null }) {
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<maplibregl.Map | null>(null);
+  const markers = useRef<maplibregl.Marker[]>([]);
+  const firstCenter = useRef<Point>(here ?? BOSTON);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!container.current) return;
+    // A map that can't start (no WebGL, blocked tiles) should only cost this tab, not the app.
+    let m: maplibregl.Map;
+    try {
+      m = new maplibregl.Map({
+        container: container.current,
+        style: STYLE,
+        center: [firstCenter.current.lon, firstCenter.current.lat],
+        zoom: 12.6,
+        attributionControl: { compact: true },
+      });
+    } catch (err) {
+      queueMicrotask(() => setFailed(err instanceof Error ? err.message : String(err)));
+      return;
+    }
+    m.on("error", (e) => console.warn("map:", e.error?.message ?? e));
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    map.current = m;
+    return () => {
+      m.remove();
+      map.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    for (const mk of markers.current) mk.remove();
+    markers.current = [];
+    const add = (p: Point, el: HTMLElement, popup?: HTMLElement) => {
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]);
+      if (popup) mk.setPopup(new maplibregl.Popup({ offset: 12, closeButton: false }).setDOMContent(popup));
+      markers.current.push(mk.addTo(m));
+    };
+
+    // Areas noticeably busier (orange) or quieter (blue) than usual; typical ones are left off.
+    for (const c of pulse.cells) {
+      if (c.z == null || Math.abs(c.z) < 1) continue;
+      add(
+        c,
+        dot(8 + Math.min(10, Math.abs(c.z) * 3), token(c.z > 0 ? "--t-orange" : "--t-blue"), "#ffffff", 0.75),
+        card(c.z > 0 ? "Busier than usual" : "Quieter than usual", [
+          c.fill != null ? `Bike docks ${Math.round(c.fill * 100)}% full` : "No bike docks here",
+        ]),
+      );
+    }
+    for (const e of pulse.events) {
+      if (e.lat == null || e.lon == null) continue;
+      const pick = e.pickRank != null;
+      add(
+        { lat: e.lat, lon: e.lon },
+        dot(pick ? 13 : 8, token(pick ? "--gold" : "--muted"), "#ffffff"),
+        card(e.name, [[e.venue, e.allDay ? "All day" : time(e.start)].filter(Boolean).join(" · "), e.why ?? ""].filter(Boolean)),
+      );
+    }
+    for (const s of pulse.surges) {
+      add(
+        s,
+        dot(18 + Math.min(14, s.score * 3), token(KIND[s.kind].line), "#ffffff", 0.85),
+        card(s.place, [KIND[s.kind].label, ...s.reasons]),
+      );
+    }
+    if (here) add(here, dot(16, token("--accent"), "#ffffff"));
+  }, [pulse, here]);
+
+  if (failed) {
+    return (
+      <div className="grid h-full place-items-center p-6 text-center text-sm text-muted">
+        {/webgl/i.test(failed)
+          ? "This browser can't draw the map (it needs WebGL 2)."
+          : "The map couldn't start on this device."}{" "}
+        The Now and Events tabs still work.
+      </div>
+    );
+  }
+  return <div ref={container} className="h-full w-full" />;
 }

@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chunk, htmlToText, jsonLdEvents } from "./html";
+
+test("turns links into short ids and keeps each URL once", () => {
+  const html = `<head><title>x</title></head><script>var a=1</script>
+    <ul><li><a href="/events/a"><img src="x.png"></a><h3><a href="/events/a">Jazz &amp; Blues Night</a></h3></li>
+    <li><a href="https://other.example/b">Second Event</a></li></ul>
+    <a style="display:none" href="https://site.example/events/a">url</a>`;
+  const { text, links } = htmlToText(html, "https://site.example/list");
+  assert.deepEqual(links, ["https://site.example/events/a", "https://other.example/b"]);
+  assert.match(text, /Jazz & Blues Night \[L0\]/);
+  assert.match(text, /Second Event \[L1\]/);
+  assert.doesNotMatch(text, /var a=1/);
+  assert.doesNotMatch(text, /\[L2\]/);
+});
+
+test("reads schema.org events from JSON-LD lists and graphs", () => {
+  const html = `<script type="application/ld+json">${JSON.stringify({
+    "@type": "ItemList",
+    itemListElement: [
+      { item: { "@type": "MusicEvent", name: "Show A", startDate: "2026-12-12T20:00", location: { name: "Paradise" } } },
+      { item: { "@type": "Place", name: "not an event" } },
+    ],
+  })}</script><script type="application/ld+json">${JSON.stringify({
+    "@graph": [{ "@type": "Event", name: "Show B", url: "https://x.example/b" }],
+  })}</script>`;
+  const lines = jsonLdEvents(html);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^Show A \| 2026-12-12T20:00 \|  \| Paradise/);
+  assert.match(lines[1], /^Show B/);
+});
+
+test("chunks split on line boundaries under the size limit", () => {
+  const text = Array.from({ length: 50 }, (_, i) => `line ${i} ${"x".repeat(20)}`).join("\n");
+  const parts = chunk(text, 200);
+  assert.ok(parts.length > 1);
+  for (const p of parts) assert.ok(p.length <= 230);
+  assert.equal(parts.join("").trim(), text);
+});

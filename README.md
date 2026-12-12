@@ -13,6 +13,10 @@ A personal surge detector for Boston. Every 10 minutes it saves a snapshot of th
 | Weather | NWS | Context |
 | Ticketed events (optional) | Ticketmaster Discovery | Explains surges that happen near a venue |
 
+**Bike flow.** Each snapshot also stores net bike arrivals per cell over the last ~30 minutes. Each 10-minute step is capped at 3 bikes per station, so a rebalancing truck counts like a busy few minutes rather than a crowd. Unusual flow is the main "people arriving" or "emptying out" signal, and unusually full or empty docks back it up.
+
+**Road traffic (optional).** With `TOMTOM_API_KEY` set, each snapshot records citywide jams and their delay. Road closures whose description mentions an event (parade, race, festival…) show up as event alerts, the same way MBTA event detours do.
+
 **Surge score.** A z-score of the current value compared with the cell's running baseline for the same weekday/weekend type and ±30 minutes (roughly the last 4–10 weeks of samples). A surge is z ≥ 2. A cell needs ≥6 samples from ≥2 days before its z-score is used. Until then it runs in **learning mode**, where only obvious hotspots (docks ≥85% full, heavy crowding) and MBTA event alerts show up. When a location is available, results are ranked by `score / (1 + km / 3)`.
 
 ## Event listings
@@ -37,6 +41,10 @@ Tap the bell in the app to turn on alerts. On iPhone this only works once the ap
 Notifications use Web Push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). Subscriptions are stored in `push_subscriptions`, and `push_log` keeps the same alert from going out twice.
 
 Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (live data sources), `src/lib/ingest/*` (event listings pipeline), `src/components/*` (UI).
+
+## Tests
+
+`npm test` runs the Node test runner (via `tsx`) on `src/**/*.test.ts`: page parsing, event matching, venue name variants, the grid and Boston time slots, bike-flow clipping, and baseline folding against an embedded Postgres. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests and build on every push.
 
 ## Run locally
 

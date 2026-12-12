@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local embedded database
 /.data/
+
+# copied from node_modules at build time
+/public/maplibre/

@@ -85,31 +85,58 @@ h3 {
   border-radius: 6px;
 }
 
-.leaflet-container {
+.maplibregl-map {
   background: var(--surface-2);
   font: inherit;
 }
 
-.leaflet-bar a,
-.leaflet-bar a:hover {
+.maplibregl-popup-content {
   background: var(--surface);
   color: var(--foreground);
-  border-color: var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  max-width: 240px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
 }
 
-.leaflet-container .leaflet-control-attribution {
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
+.maplibregl-popup-content strong {
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+
+.maplibregl-popup-content div {
   color: var(--muted);
 }
 
-.leaflet-container .leaflet-control-attribution a {
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: var(--surface);
+}
+
+.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  border-bottom-color: var(--surface);
+}
+
+.maplibregl-ctrl-group {
+  background: var(--surface);
+}
+
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--surface) 85%, transparent) !important;
   color: var(--muted);
 }
 
-/* Night version of the color street map: invert lightness but rotate hue back, so water stays blue and parks green. */
+/* Night version of the color map: invert lightness but rotate hue back, so water stays blue and
+   parks green. Only the canvas is filtered; markers are HTML above it and keep their colors. */
 @media (prefers-color-scheme: dark) {
-  .leaflet-tile-pane {
+  .maplibregl-canvas {
     filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.85);
+  }
+  .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(1);
   }
 }
 

@@ -6,6 +6,7 @@ import { tasteSummary } from "../taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "./geocode";
 import { chunk } from "./html";
 import { curateEvents, extractEvents, suggestVenueAddresses, type ExtractedEvent, type Usage } from "./llm";
+import { nearlySame, similar, titleTokens } from "./match";
 import { listingPages, readPage, readTicketmaster, type Page, type PageContent } from "./sources";
 
 // Long lists make the model skip entries; ~12k characters (about 60 listings) keeps it thorough.
@@ -83,34 +84,6 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
-}
-
-const STOPWORDS = new Set("the a an at in of and with for on to by from live presents featuring feat ft vs".split(" "));
-
-function titleTokens(title: string): Set<string> {
-  return new Set(
-    title
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9 ]+/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length > 1 && !STOPWORDS.has(t) && !/^20\d\d$/.test(t)),
-  );
-}
-
-function similar(a: Set<string>, b: Set<string>): boolean {
-  let both = 0;
-  for (const t of a) if (b.has(t)) both++;
-  const union = a.size + b.size - both;
-  const small = Math.min(a.size, b.size);
-  return (union > 0 && both / union >= 0.6) || (small >= 3 && both === small);
-}
-
-function nearlySame(prev: string[] | null, next: string[]): boolean {
-  if (!prev || prev.length < 20 || next.length < 20) return false;
-  const before = new Set(prev);
-  const changed = next.filter((l) => !before.has(l)).length + prev.length - next.filter((l) => before.has(l)).length;
-  return changed <= Math.max(3, prev.length * 0.02);
 }
 
 /** Extract events from one page, reusing the last extraction when the page hasn't changed. */

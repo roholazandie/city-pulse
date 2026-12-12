@@ -12,6 +12,9 @@ const Z_SURGE = 2;
 // Floors keep near-constant cells from producing huge z-scores on tiny wiggles.
 const FILL_SD_FLOOR = 0.07;
 const LOAD_SD_FLOOR = 1;
+const FLOW_SD_FLOOR = 2;
+// Ignore tiny flows even when they're unusual: a handful of bikes isn't a crowd.
+const FLOW_MIN_BIKES = 4;
 const STALE_MS = 12 * 60_000;
 const NEARBY_KM = 0.8;
 
@@ -45,7 +48,16 @@ export interface Pulse {
   collectedAt: string | null;
   history: { collections: number; days: number; since: string | null };
   weather: Weather[];
-  city: { trafficAlerts: number; delayMinutes: number; crowdLoad: number; crowdZ: number | null; delayZ: number | null } | null;
+  city: {
+    trafficAlerts: number;
+    delayMinutes: number;
+    crowdLoad: number;
+    crowdZ: number | null;
+    delayZ: number | null;
+    /** Road jams and their total delay, when TomTom is configured. */
+    roadJams: number | null;
+    roadDelayMinutes: number | null;
+  } | null;
   surges: Surge[];
   events: PulseEvent[];
   /** When the event listings were last refreshed. */
@@ -61,8 +73,9 @@ interface CellNow {
   stations: number;
   vehicles: number;
   load: number;
+  /** Net bike arrivals over the last ~30 minutes, rebalancing-clipped (see flow.ts). */
+  flow: number | null;
 }
-
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const z = (x: number, mean: number, sd: number | null, floor: number) => (x - mean) / Math.max(sd ?? 0, floor);
@@ -97,12 +110,18 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   const pulse: Pulse = {
     generatedAt: new Date().toISOString(),
     collectedAt: latest ? new Date(latest).toISOString() : null,
-    history: { collections: hist.collections, days: hist.days, since: hist.since ? new Date(hist.since).toISOString() : null },
+    history: {
+      collections: hist.collections,
+      days: hist.days,
+      since: hist.since ? new Date(hist.since).toISOString() : null,
+    },
     weather,
     city: null,
     surges: [],
     events: here
-      ? events.map((e) => (e.lat != null && e.lon != null ? { ...e, distanceKm: distanceKm(here, { lat: e.lat, lon: e.lon }) } : e))
+      ? events.map((e) =>
+          e.lat != null && e.lon != null ? { ...e, distanceKm: distanceKm(here, { lat: e.lat, lon: e.lon }) } : e,
+        )
       : events,
     eventsAt: ingest.ts ? new Date(ingest.ts).toISOString() : null,
     cells: [],
@@ -117,17 +136,32 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   const baselineParams = [weekend, ...slots, at];
 
   const [current, baselines, alertRows, cityNow, cityBase] = await Promise.all([
-    db.query<CellNow>("select cell, bikes, capacity, stations, vehicles, load from cell_metrics where ts = $1", [at]),
+    db.query<CellNow>("select cell, bikes, capacity, stations, vehicles, load, flow from cell_metrics where ts = $1", [
+      at,
+    ]),
     readBaselines(db, weekend, slots),
-    db.query<{ id: string; header: string; label: string | null; lat: number; lon: number; severity: number; ends_at: Date | null }>(
+    db.query<{
+      id: string;
+      header: string;
+      label: string | null;
+      lat: number;
+      lon: number;
+      severity: number;
+      ends_at: Date | null;
+    }>(
       `select id, header, label, lat, lon, severity, ends_at from alerts
        where last_seen >= $1::timestamptz - interval '1 minute' and lat is not null`,
       [at],
     ),
-    db.query<{ traffic_alerts: number; delay_minutes: number; load: number }>(
-      "select traffic_alerts, delay_minutes, load from city_metrics where ts = $1",
-      [at],
-    ),
+    db.query<{
+      traffic_alerts: number;
+      delay_minutes: number;
+      load: number;
+      road_jams: number | null;
+      road_delay_minutes: number | null;
+    }>("select traffic_alerts, delay_minutes, load, road_jams, road_delay_minutes from city_metrics where ts = $1", [
+      at,
+    ]),
     db.query<{ n: number; load_mean: number; load_sd: number | null; delay_mean: number; delay_sd: number | null }>(
       `select count(*)::int as n, avg(load)::float8 as load_mean, stddev_samp(load)::float8 as load_sd,
               avg(delay_minutes)::float8 as delay_mean, stddev_samp(delay_minutes)::float8 as delay_sd
@@ -145,6 +179,8 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
       crowdLoad: cityNow[0].load,
       crowdZ: ready ? z(cityNow[0].load, b.load_mean, b.load_sd, 5) : null,
       delayZ: ready ? z(cityNow[0].delay_minutes, b.delay_mean, b.delay_sd, 30) : null,
+      roadJams: cityNow[0].road_jams,
+      roadDelayMinutes: cityNow[0].road_delay_minutes,
     };
   }
 
@@ -156,8 +192,14 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
     const fill = c.capacity > 0 ? c.bikes / c.capacity : null;
     const b = baseByCell.get(c.cell);
     const trusted = b && b.n >= MIN_SAMPLES && b.days >= MIN_DAYS;
-    const zFill = trusted && fill != null && b.fill_mean != null ? z(fill, b.fill_mean, b.fill_sd, FILL_SD_FLOOR) : null;
+    const zFill =
+      trusted && fill != null && b.fill_mean != null ? z(fill, b.fill_mean, b.fill_sd, FILL_SD_FLOOR) : null;
     const zLoad = trusted ? z(c.load, b.load_mean, b.load_sd, LOAD_SD_FLOOR) : null;
+    const zFlow =
+      trusted && c.flow != null && b.flow_mean != null && b.flow_n >= MIN_SAMPLES
+        ? z(c.flow, b.flow_mean, b.flow_sd, FLOW_SD_FLOOR)
+        : null;
+    const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(Math.round(n))}`;
     pulse.cells.push({ cell: c.cell, ...center, fill, z: zFill, load: c.load });
 
     const reasons: string[] = [];
@@ -168,15 +210,32 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
     // Small cells swing on one rebalancing truck, so require a few docks.
     const enoughDocks = c.capacity >= 20;
     if (trusted) {
+      // Arrivals: bikes flowing in faster than usual is the stronger sign; unusually full docks back it up.
+      if (zFlow != null && zFlow >= Z_SURGE && c.flow! >= FLOW_MIN_BIKES) {
+        kind = "arrivals";
+        score = zFlow;
+        reasons.push(
+          `${signed(c.flow!)} bikes in the last 30 min vs ${signed(b.flow_mean!)} usual: people are arriving`,
+        );
+      }
       if (enoughDocks && zFill != null && zFill >= Z_SURGE) {
         kind = "arrivals";
-        score = zFill;
-        reasons.push(`Bike docks ${pct(fill!)} full vs ${pct(b.fill_mean!)} usual (z ${zFill.toFixed(1)}): people are arriving`);
+        score = Math.max(score, zFill) + (reasons.length ? 0.5 : 0);
+        reasons.push(`Bike docks ${pct(fill!)} full vs ${pct(b.fill_mean!)} usual`);
       }
       if (zLoad != null && zLoad >= Z_SURGE && c.load >= 2) {
         if (!kind || zLoad > score) kind = "crowding";
         score = Math.max(score, zLoad) + (reasons.length ? 0.5 : 0);
-        reasons.push(`Transit crowding ${c.load.toFixed(1)} vs ${b.load_mean.toFixed(1)} usual (z ${zLoad.toFixed(1)})`);
+        reasons.push(
+          `Transit crowding ${c.load.toFixed(1)} vs ${b.load_mean.toFixed(1)} usual (z ${zLoad.toFixed(1)})`,
+        );
+      }
+      if (!kind && zFlow != null && zFlow <= -2.5 && c.flow! <= -FLOW_MIN_BIKES) {
+        kind = "exodus";
+        score = -zFlow * 0.6;
+        reasons.push(
+          `${signed(c.flow!)} bikes in the last 30 min vs ${signed(b.flow_mean!)} usual: people are leaving`,
+        );
       }
       if (!kind && enoughDocks && zFill != null && zFill <= -2.5) {
         kind = "exodus";

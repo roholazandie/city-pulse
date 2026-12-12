@@ -23,6 +23,9 @@ export interface Baseline {
   fill_sd: number | null;
   load_mean: number;
   load_sd: number | null;
+  flow_mean: number | null;
+  flow_sd: number | null;
+  flow_n: number;
 }
 
 export async function foldPending(db: Db): Promise<number> {
@@ -35,9 +38,10 @@ export async function foldPending(db: Db): Promise<number> {
     // fills, then an exponential moving average. Every SET reads the old row (b.*).
     await db.query(
       `insert into cell_baselines as b
-         (cell, weekend, slot, n, n_fill, mean_fill, var_fill, mean_load, var_load, days, last_date)
+         (cell, weekend, slot, n, n_fill, mean_fill, var_fill, mean_load, var_load, days, last_date, n_flow, mean_flow, var_flow)
        select cell, weekend, slot, 1, case when capacity > 0 then 1 else 0 end,
-              bikes::real / nullif(capacity, 0), 0, load, 0, 1, $2::date
+              bikes::real / nullif(capacity, 0), 0, load, 0, 1, $2::date,
+              case when flow is null then 0 else 1 end, flow, 0
        from cell_metrics where ts = $1
        on conflict (cell, weekend, slot) do update set
          n = b.n + 1,
@@ -53,6 +57,15 @@ export async function foldPending(db: Db): Promise<number> {
            when excluded.mean_fill is null or b.mean_fill is null then b.var_fill
            else (1 - 1.0 / least(b.n_fill + 1, ${WINDOW}))
                 * (b.var_fill + power(excluded.mean_fill - b.mean_fill, 2) / least(b.n_fill + 1, ${WINDOW})) end,
+         n_flow = b.n_flow + excluded.n_flow,
+         mean_flow = case
+           when excluded.mean_flow is null then b.mean_flow
+           when b.mean_flow is null then excluded.mean_flow
+           else b.mean_flow + (excluded.mean_flow - b.mean_flow) / least(b.n_flow + 1, ${WINDOW}) end,
+         var_flow = case
+           when excluded.mean_flow is null or b.mean_flow is null then b.var_flow
+           else (1 - 1.0 / least(b.n_flow + 1, ${WINDOW}))
+                * (b.var_flow + power(excluded.mean_flow - b.mean_flow, 2) / least(b.n_flow + 1, ${WINDOW})) end,
          days = b.days + case when b.last_date < excluded.last_date then 1 else 0 end,
          last_date = greatest(b.last_date, excluded.last_date)`,
       [at, localDate(at)],
@@ -73,8 +86,11 @@ export async function readBaselines(db: Db, weekend: boolean, slots: number[]): 
     mean_load: number;
     var_load: number;
     days: number;
+    n_flow: number;
+    mean_flow: number | null;
+    var_flow: number;
   }>(
-    `select cell, n, n_fill, mean_fill, var_fill, mean_load, var_load, days
+    `select cell, n, n_fill, mean_fill, var_fill, mean_load, var_load, days, n_flow, mean_flow, var_flow
      from cell_baselines where weekend = $1 and slot = any($2::int[])`,
     [weekend, `{${slots.join(",")}}`],
   );
@@ -93,6 +109,7 @@ export async function readBaselines(db: Db, weekend: boolean, slots: number[]): 
     };
     const fill = pool((r) => r.n_fill, (r) => r.mean_fill, (r) => r.var_fill);
     const load = pool((r) => r.n, (r) => r.mean_load, (r) => r.var_load);
+    const flow = pool((r) => r.n_flow, (r) => r.mean_flow, (r) => r.var_flow);
     return {
       cell,
       n: rs.reduce((s, r) => s + r.n, 0),
@@ -101,6 +118,9 @@ export async function readBaselines(db: Db, weekend: boolean, slots: number[]): 
       fill_sd: fill.sd,
       load_mean: load.mean ?? 0,
       load_sd: load.sd,
+      flow_mean: flow.mean,
+      flow_sd: flow.sd,
+      flow_n: rs.reduce((s, r) => s + r.n_flow, 0),
     };
   });
 }
