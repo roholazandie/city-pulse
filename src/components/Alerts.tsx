@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { deviceId } from "./device";
+import { deviceId } from "@/client/device";
 
 type Here = { lat: number; lon: number } | null;
 type Prefs = { digest: boolean; surges: boolean };
@@ -88,7 +88,10 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
       const { publicKey, error } = await keyRes.json();
       if (!publicKey) throw new Error(error ?? "push is not configured");
       const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToBytes(publicKey),
+      });
       const prefs = await save(sub, here ?? {});
       setStatus({ kind: "on", sub, prefs });
       await fetch("/api/push/test", {
@@ -161,7 +164,11 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
             onChange={(v) => toggle(status.sub, "surges", v)}
           />
           <div className="flex gap-4 border-t border-border pt-3">
-            <button onClick={() => test(status.sub)} disabled={busy} className="font-medium text-accent disabled:opacity-50">
+            <button
+              onClick={() => test(status.sub)}
+              disabled={busy}
+              className="font-medium text-accent disabled:opacity-50"
+            >
               Send a test
             </button>
             <button onClick={() => disable(status.sub)} disabled={busy} className="text-muted disabled:opacity-50">

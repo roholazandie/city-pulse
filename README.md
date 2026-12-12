@@ -40,9 +40,47 @@ Tap the bell in the app to turn on alerts. On iPhone this only works once the ap
 
 Notifications use Web Push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`). Subscriptions are stored in `push_subscriptions`, and `push_log` keeps the same alert from going out twice.
 
-Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (live data sources), `src/lib/ingest/*` (event listings pipeline), `src/components/*` (UI).
+
+## Project layout
+
+```
+src/
+  app/            Next.js pages and API routes (thin: validate input, call server code)
+  server/         server-only code (import "server-only")
+    db/           Postgres/PGlite client, versioned migrations, batch helpers
+    feeds/        Bluebikes, MBTA, NWS weather, TomTom traffic
+    pulse/        snapshots, bike flow, running baselines, surge scoring, health checks
+    ingest/       listing sources, HTML/JSON-LD parsing, Claude extraction, matching, geocoding
+    events/       event store, taste, Plan my night
+    transit/      live T and bus directions
+    notify/       Web Push and alert rules
+    env.ts        every setting in one place
+    http.ts       request helpers: scheduler auth, validation, safe errors
+  shared/         pure helpers used by both sides (grid, Boston time)
+  client/         browser-side API calls, formatting, small stores
+  components/     React UI (now/, events/, map/, shared ui.tsx)
+  test/           test helpers and integration tests
+```
 
 ## Tests
+
+`npm test` runs the Node test runner (via `tsx`) on every `*.test.ts`:
+
+- **Unit tests:** page parsing, event matching, venue name variants, the grid and Boston time, bike-flow clipping, surge scoring, transit trip ranking, alert rules, request validation, the push-endpoint allowlist, the concurrency gate, and SQL array/batch helpers.
+- **Integration tests** (`src/test/integration`): the real API route handlers against an embedded Postgres, with every outside service stubbed (Bluebikes, MBTA, NWS, listing sites, OpenStreetMap, Claude). They cover the scheduler → snapshot → `/api/pulse` loop, and ingest → events, saved, taste, push and plan, including auth, validation and the spending cap.
+
+No test reaches the real internet or the real database. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests and build on every push.
+
+## Production notes
+
+- **Migrations** live in `src/server/db/migrations.ts`. Each runs once and is recorded in `schema_migrations`. Add new entries; never edit old ones.
+- **Scheduler endpoints** (`/api/collect`, `/api/ingest`, `/api/health`) require `CRON_SECRET`, compared in constant time. A deployment without it refuses them.
+- **Errors** are logged on the server; responses carry a plain message, never internals.
+- **Spending:** Claude runs once a day for events plus on-demand plans. Plans are capped per device and per day, with the slot reserved before the model call.
+- **Outbound requests** all have timeouts. Push notifications only go to real browser push services.
+- **Security headers:** nosniff, frame denial, HSTS, referrer policy, and a permissions policy that allows only location.
+
+
 
 `npm test` runs the Node test runner (via `tsx`) on `src/**/*.test.ts`: page parsing, event matching, venue name variants, the grid and Boston time slots, bike-flow clipping, and baseline folding against an embedded Postgres. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests and build on every push.
 

@@ -1,23 +1,24 @@
-import { getDb } from "@/lib/db";
-import { ingestEvents } from "@/lib/ingest";
-import { notifyDigest } from "@/lib/notify";
+import { getDb } from "@/server/db/client";
+import { requireCron, serverError } from "@/server/http";
+import { notifyDigest } from "@/server/notify/notify";
+import { ingestEvents } from "@/server/ingest/pipeline";
 
 export const maxDuration = 300;
 
-// Called once a day by the GitHub Action with `Authorization: Bearer $CRON_SECRET`.
+/** Gathers and curates event listings, then sends the morning digest. Called daily by the scheduler. */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (secret && request.headers.get("authorization") !== `Bearer ${secret}`) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const denied = requireCron(request);
+  if (denied) return denied;
+  const fresh = new URL(request.url).searchParams.has("fresh");
   try {
-    const summary = await ingestEvents({ fresh: new URL(request.url).searchParams.has("fresh") });
+    const summary = await ingestEvents({ fresh });
     const digests = await notifyDigest(await getDb()).catch((err) => {
-      summary.errors.push(`digest: ${err}`);
+      console.error("[ingest:digest]", err);
+      summary.errors.push(`digest: ${err instanceof Error ? err.message : err}`);
       return 0;
     });
     return Response.json({ ...summary, digests });
   } catch (err) {
-    return Response.json({ error: String(err) }, { status: 500 });
+    return serverError("ingest", err, "The event update failed; see the server logs.");
   }
 }

@@ -1,15 +1,14 @@
-import { getPulse } from "@/lib/surge";
+import { pointFromQuery, serverError } from "@/server/http";
+import { getPulse } from "@/server/pulse/surge";
 
 export const maxDuration = 60;
 
+/** GET /api/pulse?lat=&lon= → surges ranked by distance when a location is given. */
 export async function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
-  const lat = Number(params.get("lat"));
-  const lon = Number(params.get("lon"));
-  const here = params.has("lat") && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : undefined;
+  const here = pointFromQuery(new URL(request.url).searchParams) ?? undefined;
   try {
     return Response.json(await getPulse(here));
   } catch (err) {
-    return Response.json({ error: String(err) }, { status: 500 });
+    return serverError("pulse", err, "Couldn't load Boston's pulse right now. Try again in a minute.");
   }
 }

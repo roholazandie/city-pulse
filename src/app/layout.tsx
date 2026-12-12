@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, IBM_Plex_Mono, Public_Sans } from "next/font/google";
 import "maplibre-gl/dist/maplibre-gl.css";
-import "./globals.css";
+import "@/app/globals.css";
 
 // Archivo's width axis gives the condensed, signage-like display face.
 const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });

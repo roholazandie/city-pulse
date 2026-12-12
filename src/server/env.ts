@@ -1,0 +1,37 @@
+import "server-only";
+
+/**
+ * Every setting the server reads, in one place. Read lazily (functions, not constants) so
+ * tests can set variables before calling in.
+ */
+const read = (name: string) => process.env[name] || undefined;
+
+export const env = {
+  /** Postgres (Neon). Unset locally to use an embedded PGlite database. */
+  databaseUrl: () => read("DATABASE_URL"),
+  pgliteDir: () => read("PGLITE_DIR") ?? ".data/pglite",
+  onVercel: () => !!read("VERCEL"),
+  /** Shared secret the schedulers send as `Authorization: Bearer …`. */
+  cronSecret: () => read("CRON_SECRET"),
+  anthropicKey: () => read("ANTHROPIC_API_KEY"),
+  eventsModel: () => read("EVENTS_MODEL") ?? "claude-haiku-4-5",
+  eventsDays: () => Number(read("EVENTS_DAYS") ?? 7),
+  mbtaKey: () => read("MBTA_API_KEY"),
+  tomtomKey: () => read("TOMTOM_API_KEY"),
+  ticketmasterKey: () => read("TICKETMASTER_API_KEY"),
+  vapidPublicKey: () => read("VAPID_PUBLIC_KEY"),
+  vapidPrivateKey: () => read("VAPID_PRIVATE_KEY"),
+  vapidSubject: () => read("VAPID_SUBJECT") ?? "https://boston-pulse.vercel.app",
+};
+
+/** Settings the deployed app needs to do its whole job; reported by the health check. */
+export function missingProductionSettings(): string[] {
+  const required: [string, string | undefined][] = [
+    ["DATABASE_URL", env.databaseUrl()],
+    ["CRON_SECRET", env.cronSecret()],
+    ["ANTHROPIC_API_KEY", env.anthropicKey()],
+    ["VAPID_PUBLIC_KEY", env.vapidPublicKey()],
+    ["VAPID_PRIVATE_KEY", env.vapidPrivateKey()],
+  ];
+  return required.filter(([, v]) => !v).map(([k]) => k);
+}

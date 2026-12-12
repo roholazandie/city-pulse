@@ -1,0 +1,18 @@
+export const CATEGORY_LABEL: Record<string, string> = {
+  music: "Music",
+  theater: "Theater",
+  comedy: "Comedy",
+  art: "Art",
+  film: "Film",
+  food_drink: "Food & drink",
+  market: "Markets",
+  sports: "Sports",
+  family: "Family",
+  nightlife: "Nightlife",
+  talk: "Talks",
+  outdoors: "Outdoors",
+  festival: "Festivals",
+  community: "Community",
+  class: "Classes",
+  other: "Other",
+};

@@ -1,0 +1,26 @@
+import { bostonTime } from "@/shared/time";
+
+export function ago(iso: string | null): string {
+  if (!iso) return "never";
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  return min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
+}
+
+export function walk(km: number): string {
+  const min = Math.round((km / 5) * 60);
+  return km < 0.1 ? "right here" : min < 60 ? `${min} min walk` : `${(min / 60).toFixed(1)} h walk`;
+}
+
+/** "7:30 PM" in Boston time. */
+export const time = (iso: string) => bostonTime(iso);
+
+export function minutesUntil(iso: string): number {
+  return Math.round((Date.parse(iso) - Date.now()) / 60_000);
+}
+
+export function describeZ(z: number): string {
+  if (z >= 2) return "much worse than usual";
+  if (z >= 1) return "worse than usual";
+  if (z <= -1) return "better than usual";
+  return "typical for this time";
+}

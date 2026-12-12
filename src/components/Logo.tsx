@@ -24,7 +24,14 @@ export function LogoMark({ size = 32, tile = true }: { size?: number; tile?: boo
       {MARK.cables.map(([x1, y1, x2, y2]) => (
         <line key={`${x2}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#8fa3bb" strokeWidth="1.1" strokeOpacity="0.55" />
       ))}
-      <path d={MARK.pulse} fill="none" stroke="#e8664c" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d={MARK.pulse}
+        fill="none"
+        stroke="#e8664c"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       <circle {...MARK.dome} fill="#e3b84a" />
     </svg>
   );

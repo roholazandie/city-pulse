@@ -1,45 +1,41 @@
-import { collect } from "@/lib/collect";
-import { getDb } from "@/lib/db";
-import { geocodeEvents } from "@/lib/ingest/geocode";
-import { notifyReminders, notifySurges } from "@/lib/notify";
-import { getPulse } from "@/lib/surge";
+import { getDb } from "@/server/db/client";
+import { badRequest, requireCron, serverError } from "@/server/http";
+import { geocodeEvents } from "@/server/ingest/geocode";
+import { notifyReminders, notifySurges } from "@/server/notify/notify";
+import { collect } from "@/server/pulse/collect";
+import { getPulse } from "@/server/pulse/surge";
 
 export const maxDuration = 60;
 
+// Spare seconds after a snapshot go to placing event venues on the map.
 const GEOCODE_BUDGET_MS = 15_000;
 
-// Vercel Cron calls this with `Authorization: Bearer $CRON_SECRET`.
+/** Takes a snapshot, then sends due alerts and reminders. Called every 10 minutes by the scheduler. */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (secret && request.headers.get("authorization") !== `Bearer ${secret}`) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
-  const force = new URL(request.url).searchParams.has("force");
+  const denied = requireCron(request);
+  if (denied) return denied;
+  const params = new URL(request.url).searchParams;
+  if ([...params.keys()].some((k) => k !== "force")) return badRequest("unknown parameter");
   try {
-    const result = await collect({ force });
-    let alerts = 0;
-    let reminders = 0;
-    if (!result.skipped) {
-      // A failed alert shouldn't fail the snapshot that was already saved.
-      const db = await getDb();
-      alerts = await (async () => notifySurges(db, await getPulse()))().catch((err) => {
-        result.errors.push(`notify: ${err}`);
-        return 0;
-      });
-      reminders = await notifyReminders(db).catch((err) => {
-        result.errors.push(`reminders: ${err}`);
-        return 0;
-      });
-    }
-    // Spare seconds go to placing event venues on the map, a few at a time.
-    const geocoded = result.skipped
-      ? null
-      : await geocodeEvents(await getDb(), GEOCODE_BUDGET_MS).catch((err) => {
-          result.errors.push(`geocode: ${err}`);
-          return null;
-        });
+    const result = await collect({ force: params.has("force") });
+    if (result.skipped) return Response.json(result);
+
+    // Each follow-up is independent: one failing shouldn't lose the snapshot or the others.
+    const db = await getDb();
+    const step = async <T>(name: string, run: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await run();
+      } catch (err) {
+        console.error(`[collect:${name}]`, err);
+        result.errors.push(`${name}: ${err instanceof Error ? err.message : err}`);
+        return null;
+      }
+    };
+    const alerts = await step("alerts", async () => notifySurges(db, await getPulse()));
+    const reminders = await step("reminders", () => notifyReminders(db));
+    const geocoded = await step("geocode", () => geocodeEvents(db, GEOCODE_BUDGET_MS));
     return Response.json({ ...result, alerts, reminders, geocoded });
   } catch (err) {
-    return Response.json({ error: String(err) }, { status: 500 });
+    return serverError("collect", err, "The snapshot failed; see the server logs.");
   }
 }
