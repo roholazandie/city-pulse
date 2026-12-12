@@ -56,6 +56,23 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: n
           </Popup>
         </CircleMarker>
       ))}
+      {pulse.events.map((e) =>
+        e.lat == null || e.lon == null ? null : (
+          <CircleMarker
+            key={e.id}
+            center={[e.lat, e.lon]}
+            radius={e.pickRank != null ? 7 : 4}
+            pathOptions={{ color: "var(--event)", fillColor: "var(--event)", fillOpacity: 0.8, weight: 1 }}
+          >
+            <Popup>
+              <strong>{e.name}</strong>
+              <br />
+              {e.venue} · {new Date(e.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+              {e.why && <div>{e.why}</div>}
+            </Popup>
+          </CircleMarker>
+        ),
+      )}
       {here && (
         <CircleMarker
           center={[here.lat, here.lon]}

@@ -15,7 +15,19 @@ A personal surge detector for Boston. Every 10 minutes it saves a snapshot of th
 
 **Surge score.** A z-score of the current value compared with the cell's history for the same weekday/weekend type and ±30 minutes, over the last 42 days. A surge is z ≥ 2. A cell needs ≥6 samples from ≥2 days before its z-score is used. Until then it runs in **learning mode**, where only obvious hotspots (docks ≥85% full, heavy crowding) and MBTA event alerts show up. When a location is available, results are ranked by `score / (1 + km / 3)`.
 
-Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (data sources), `src/components/*` (UI).
+## Event listings
+
+Every 4 hours, `/api/ingest` reads the listing sites (The Boston Calendar and Eventbrite, plus Ticketmaster if `TICKETMASTER_API_KEY` is set) and stores the results in the `events` table:
+
+1. **Read.** When a page has schema.org JSON-LD, that's used. Otherwise the page is flattened to plain text, and links are replaced with short ids (`[L12]`). Nothing depends on the page layout, so a site redesign doesn't break it.
+2. **Extract.** Claude turns each chunk into typed records: time, venue, category, price, a 1–10 interest score and a one-line "why". If a page's text hasn't changed since the last run, the saved extraction is reused and Claude isn't called.
+3. **Merge.** Listings with similar titles on the same day, at most 2 hours apart, are combined into one event. Each event keeps the list of sites that listed it, so `source_count` shows how many sources confirm it.
+4. **Curate.** Claude gets the next 36 hours of events plus the weather. It merges duplicates the title matching missed and chooses up to 15 top picks, each with a reason.
+5. **Geocode.** Venues are looked up with OpenStreetMap Nominatim (at most 20 new venues per run) and cached in `venues`, so events show on the map and can explain nearby surges.
+
+`EVENTS_MODEL` sets the model (default `claude-haiku-4-5`). Each run's page counts, errors and token usage are saved in `ingest_runs`.
+
+Code map: `src/lib/collect.ts` (snapshotting), `src/lib/surge.ts` (baselines and scoring), `src/lib/sources/*` (live data sources), `src/lib/ingest/*` (event listings pipeline), `src/components/*` (UI).
 
 ## Run locally
 
@@ -30,9 +42,9 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 ## Deploy to Vercel
 
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
-2. Set `CRON_SECRET` to any random string. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
+2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` handles the rest.
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min) and `ingest.yml` (events, every 4 h) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
 Each snapshot is about 450 rows. Rows older than 180 days are deleted.

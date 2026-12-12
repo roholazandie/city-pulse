@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
+import type { PulseEvent } from "@/lib/events";
 import type { Pulse, Surge } from "@/lib/surge";
 import { KIND } from "./kinds";
 
@@ -43,7 +44,7 @@ export default function PulseApp() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [here, setHere] = useState<Here>(null);
-  const [tab, setTab] = useState<"list" | "map">("list");
+  const [tab, setTab] = useState<"list" | "events" | "map">("list");
 
   const load = useCallback(
     (loc: Here) =>
@@ -155,14 +156,14 @@ export default function PulseApp() {
         </section>
       )}
 
-      <nav className="mt-4 grid grid-cols-2 rounded-xl border border-border bg-surface p-1 text-sm">
-        {(["list", "map"] as const).map((t) => (
+      <nav className="mt-4 grid grid-cols-3 rounded-xl border border-border bg-surface p-1 text-sm">
+        {(["list", "events", "map"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             className={`rounded-lg py-1.5 capitalize ${tab === t ? "bg-background font-medium" : "text-muted"}`}
           >
-            {t === "list" ? "Surges" : "Map"}
+            {t === "list" ? "Surges" : t === "events" ? "Events" : "Map"}
           </button>
         ))}
       </nav>
@@ -181,29 +182,10 @@ export default function PulseApp() {
             <SurgeCard key={s.id} surge={s} />
           ))}
 
-          {pulse.events.length > 0 && (
-            <>
-              <h2 className="mt-4 text-sm font-medium text-muted uppercase tracking-wide">Ticketed events</h2>
-              <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
-                {pulse.events.map((e) => (
-                  <li key={e.url}>
-                    <a href={e.url} target="_blank" rel="noreferrer" className="flex justify-between gap-3 p-3 text-sm">
-                      <span>
-                        <span className="font-medium">{e.name}</span>
-                        <span className="block text-muted">{e.venue}</span>
-                      </span>
-                      <span className="text-right text-muted shrink-0">
-                        {time(e.start)}
-                        {e.distanceKm != null && <span className="block">{e.distanceKm.toFixed(1)} km</span>}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
         </section>
       )}
+
+      {pulse && tab === "events" && <EventsView events={pulse.events} updatedAt={pulse.eventsAt} />}
 
       {pulse && tab === "map" && (
         <section className="mt-4 h-[65vh] min-h-80 overflow-hidden rounded-xl border border-border">
@@ -269,8 +251,8 @@ function SurgeCard({ surge }: { surge: Surge }) {
       {surge.events.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm">
           {surge.events.map((e) => (
-            <li key={e.url}>
-              <a href={e.url} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2">
+            <li key={e.id}>
+              <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2">
                 {e.name}
               </a>{" "}
               <span className="text-muted">
@@ -289,5 +271,114 @@ function SurgeCard({ surge }: { surge: Surge }) {
         Open in Maps →
       </a>
     </article>
+  );
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  music: "Music",
+  theater: "Theater",
+  comedy: "Comedy",
+  art: "Art",
+  film: "Film",
+  food_drink: "Food & drink",
+  market: "Markets",
+  sports: "Sports",
+  family: "Family",
+  nightlife: "Nightlife",
+  talk: "Talks",
+  outdoors: "Outdoors",
+  festival: "Festivals",
+  community: "Community",
+  class: "Classes",
+  other: "Other",
+};
+
+function EventsView({ events, updatedAt }: { events: PulseEvent[]; updatedAt: string | null }) {
+  const [category, setCategory] = useState<string | null>(null);
+  const [freeOnly, setFreeOnly] = useState(false);
+
+  if (!events.length) {
+    return (
+      <p className="mt-4 rounded-xl border border-border bg-surface p-6 text-center text-muted">
+        {updatedAt ? "No upcoming events found." : "Event listings haven't been gathered yet."}
+      </p>
+    );
+  }
+
+  const categories = [...new Set(events.map((e) => e.category ?? "other"))].sort();
+  const shown = events.filter((e) => (!category || (e.category ?? "other") === category) && (!freeOnly || e.price === "free"));
+  const picks = shown.filter((e) => e.pickRank != null);
+  const rest = shown.filter((e) => e.pickRank == null).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+
+  return (
+    <section className="mt-4 flex flex-col gap-3">
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm">
+        <Chip active={freeOnly} onClick={() => setFreeOnly(!freeOnly)}>
+          Free
+        </Chip>
+        {categories.map((c) => (
+          <Chip key={c} active={category === c} onClick={() => setCategory(category === c ? null : c)}>
+            {CATEGORY_LABEL[c] ?? c}
+          </Chip>
+        ))}
+      </div>
+
+      {picks.length > 0 && <h2 className="text-sm font-medium text-muted uppercase tracking-wide">Top picks</h2>}
+      {picks.map((e) => (
+        <EventCard key={e.id} event={e} featured />
+      ))}
+
+      {rest.length > 0 && <h2 className="mt-2 text-sm font-medium text-muted uppercase tracking-wide">Everything else</h2>}
+      {rest.length > 0 && (
+        <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
+          {rest.map((e) => (
+            <li key={e.id}>
+              <EventCard event={e} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {updatedAt && <p className="text-xs text-muted">Listings updated {ago(updatedAt)}</p>}
+    </section>
+  );
+}
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`shrink-0 rounded-full border px-3 py-1 ${active ? "border-accent text-accent" : "border-border text-muted"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function EventCard({ event: e, featured = false }: { event: PulseEvent; featured?: boolean }) {
+  const sites = [...new Set(e.sources.map((s) => s.source))];
+  const when = e.allDay ? "All day" : time(e.start);
+  const where = [e.venue, e.neighborhood].filter(Boolean).join(" · ");
+  return (
+    <a
+      href={e.url ?? e.sources[0]?.url}
+      target="_blank"
+      rel="noreferrer"
+      className={`block p-3 text-sm ${featured ? "rounded-xl border border-border bg-surface p-4" : ""}`}
+    >
+      <div className="flex justify-between gap-3">
+        <span className={featured ? "text-base font-semibold leading-tight" : "font-medium"}>{e.name}</span>
+        <span className="shrink-0 text-right text-muted">
+          {when}
+          {e.distanceKm != null && <span className="block text-xs">{e.distanceKm.toFixed(1)} km</span>}
+        </span>
+      </div>
+      {where && <p className="mt-0.5 text-muted">{where}</p>}
+      {e.why && <p className={`mt-1.5 ${featured ? "" : "text-muted"}`}>{e.why}</p>}
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+        {e.category && <span>{CATEGORY_LABEL[e.category] ?? e.category}</span>}
+        {e.price === "free" && <span className="text-accent">Free</span>}
+        <span title={sites.join(", ")}>{sites.length > 1 ? `✓ ${sites.length} sources` : sites[0]}</span>
+      </p>
+    </a>
   );
 }

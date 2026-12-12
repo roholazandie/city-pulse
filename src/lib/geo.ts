@@ -91,3 +91,8 @@ export function localSlot(date: Date): { slot: number; dow: number; weekend: boo
   const slot = Number(get("hour")) * 2 + (Number(get("minute")) >= 30 ? 1 : 0);
   return { slot, dow, weekend: dow === 0 || dow === 6 };
 }
+
+/** YYYY-MM-DD in Boston time. */
+export function localDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}

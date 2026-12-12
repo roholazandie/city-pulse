@@ -51,6 +51,51 @@ const SCHEMA = [
      lon double precision,
      ends_at timestamptz
    )`,
+  // Events merged across sources; one row per real-world event occurrence.
+  `create table if not exists events (
+     id text primary key,
+     title text not null,
+     start_at timestamptz not null,
+     end_at timestamptz,
+     all_day boolean not null default false,
+     venue text,
+     address text,
+     neighborhood text,
+     lat double precision,
+     lon double precision,
+     url text,
+     price text,
+     category text,
+     interest real,
+     why text,
+     sources jsonb not null,
+     source_count int not null,
+     first_seen timestamptz not null,
+     last_seen timestamptz not null,
+     merged_into text,
+     pick_rank int,
+     pick_why text
+   )`,
+  `create index if not exists events_start_idx on events (start_at)`,
+  // Last extraction per scraped page, so unchanged pages skip the LLM.
+  `create table if not exists source_pages (
+     url text primary key,
+     source text not null,
+     hash text not null,
+     events jsonb not null,
+     fetched_at timestamptz not null
+   )`,
+  `create table if not exists venues (
+     key text primary key,
+     lat double precision,
+     lon double precision,
+     found boolean not null,
+     geocoded_at timestamptz not null
+   )`,
+  `create table if not exists ingest_runs (
+     ts timestamptz primary key,
+     summary jsonb not null
+   )`,
 ];
 
 declare global {

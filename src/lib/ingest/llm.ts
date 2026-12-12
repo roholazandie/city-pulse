@@ -1,0 +1,133 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+
+const MODEL = process.env.EVENTS_MODEL ?? "claude-haiku-4-5";
+// Server-side refusal fallback; only these models accept the "default" form.
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
+// Haiku 4.5 rejects the effort parameter.
+const SUPPORTS_EFFORT = !MODEL.startsWith("claude-haiku");
+
+let client: Anthropic | undefined;
+const anthropic = () => (client ??= new Anthropic());
+
+export const CATEGORIES = [
+  "music",
+  "theater",
+  "comedy",
+  "art",
+  "film",
+  "food_drink",
+  "market",
+  "sports",
+  "family",
+  "nightlife",
+  "talk",
+  "outdoors",
+  "festival",
+  "community",
+  "class",
+  "other",
+] as const;
+
+const ExtractedEvent = z.object({
+  title: z.string(),
+  start: z.string().describe("ISO 8601 with America/New_York offset, e.g. 2026-12-12T19:30:00-05:00"),
+  end: z.string().nullable(),
+  all_day: z.boolean(),
+  venue: z.string().nullable(),
+  address: z.string().nullable(),
+  neighborhood: z.string().nullable().describe("Boston neighborhood or nearby city, e.g. Back Bay, Cambridge"),
+  url: z.string().nullable().describe("The event's own link: a link id like L12 from the listing, or a full URL from a record"),
+  price: z.enum(["free", "paid", "unknown"]),
+  category: z.enum(CATEGORIES),
+  interest: z.number().describe("1-10"),
+  why: z.string().describe("One short line on what makes it worth going, max 90 chars"),
+});
+export type ExtractedEvent = z.infer<typeof ExtractedEvent>;
+
+const Extraction = z.object({ events: z.array(ExtractedEvent) });
+
+const EXTRACT_SYSTEM = `You turn scraped event listings into structured records for a personal "what's happening in Boston" app.
+
+The input is text from one listing page (or structured records from one). Page layouts change over time, so rely on meaning, not position.
+
+Return every distinct event that takes place, or is ongoing, on one of the requested dates in Greater Boston (Boston, Cambridge, Somerville, Brookline and nearby towns). Rules:
+- Times are America/New_York; always include the UTC offset. For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
+- Skip navigation, ads, sponsored roundups and listicle articles ("20 festive bars to visit"), online-only events, and anything outside the requested dates.
+- Links in page text appear as [L12]; give the id of the event's own page link (not a venue or ticket site link if the listing has its own page). Never invent URLs.
+- interest is 1-10 for a curious local adult deciding what to do today. Reserve 8+ for genuinely notable things: big-name performers, one-off or annual events, unusual experiences. Routine recurring classes, trivia nights, store sales and open-every-day attractions are 1-3: leave out anything you'd score below 4.
+- If nothing qualifies, return an empty list.`;
+
+const Curation = z.object({
+  duplicates: z
+    .array(z.object({ keep: z.string(), drop: z.array(z.string()) }))
+    .describe("Groups of ids that are the same real-world event"),
+  picks: z
+    .array(z.object({ id: z.string(), why: z.string().describe("max 120 chars") }))
+    .describe("Best events, best first, at most 15"),
+});
+export type Curation = z.infer<typeof Curation>;
+
+const CURATE_SYSTEM = `You are the editor of a personal Boston events feed. You get every upcoming event gathered from several listing sites, each with an id, time, venue, category, how many independent sources list it, and a first-pass interest score.
+
+1. Find duplicates: entries that describe the same real-world event (same thing, same day, compatible time and venue) even when titles differ. Keep the most complete entry.
+2. Pick the best events for the next day and a half, best first. Favor things that are genuinely notable or rare, corroborated by several sources, happening soon, and suited to the weather. Mix categories rather than listing ten of one kind. Each why should say concretely what makes it worth going.`;
+
+export interface Usage {
+  calls: number;
+  input: number;
+  output: number;
+}
+
+async function parse<T extends z.ZodType>(
+  schema: T,
+  system: string,
+  user: string,
+  effort: "low" | "medium",
+  usage: Usage,
+): Promise<z.infer<T>> {
+  const res = await anthropic().beta.messages.parse({
+    model: MODEL,
+    max_tokens: 16000,
+    system,
+    messages: [{ role: "user", content: user }],
+    output_config: { format: betaZodOutputFormat(schema), ...(SUPPORTS_EFFORT ? { effort } : {}) },
+    ...(FALLBACK_MODELS.has(MODEL) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+  });
+  usage.calls += 1;
+  usage.input += res.usage.input_tokens;
+  usage.output += res.usage.output_tokens;
+  if (res.stop_reason === "refusal") throw new Error(`model refused: ${res.stop_details?.category ?? "unknown"}`);
+  if (res.stop_reason === "max_tokens") throw new Error("model output hit max_tokens");
+  if (!res.parsed_output) throw new Error("model output did not match the schema");
+  return res.parsed_output as z.infer<T>;
+}
+
+export async function extractEvents(
+  source: string,
+  url: string,
+  dates: string[],
+  content: string,
+  usage: Usage,
+): Promise<ExtractedEvent[]> {
+  const user = `Requested dates: ${dates.map((d) => `${d} (${weekday(d)})`).join(", ")}
+Source: ${source} — ${url}
+
+<listing>
+${content}
+</listing>`;
+  return (await parse(Extraction, EXTRACT_SYSTEM, user, "low", usage)).events;
+}
+
+export async function curateEvents(lines: string[], context: string, usage: Usage): Promise<Curation> {
+  const user = `${context}
+
+Events (id | start | title | venue | category | price | sources | interest):
+${lines.join("\n")}`;
+  return parse(Curation, CURATE_SYSTEM, user, "medium", usage);
+}
+
+function weekday(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+}

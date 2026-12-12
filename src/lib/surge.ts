@@ -1,7 +1,7 @@
 import { collect } from "./collect";
 import { getDb } from "./db";
 import { cellCenter, distanceKm, localSlot, placeName } from "./geo";
-import { fetchEvents, type PulseEvent } from "./sources/events";
+import { upcomingEvents, type PulseEvent } from "./events";
 import { fetchWeather, type Weather } from "./sources/weather";
 
 /** A cell needs this much history for its slot before we trust a z-score. */
@@ -46,7 +46,9 @@ export interface Pulse {
   weather: Weather[];
   city: { trafficAlerts: number; delayMinutes: number; crowdLoad: number; crowdZ: number | null; delayZ: number | null } | null;
   surges: Surge[];
-  events: (PulseEvent & { distanceKm?: number })[];
+  events: PulseEvent[];
+  /** When the event listings were last refreshed. */
+  eventsAt: string | null;
   cells: MapCell[];
   errors: string[];
 }
@@ -88,9 +90,10 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
     [{ ts: latest }] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
   }
 
-  const [weather, events, [hist]] = await Promise.all([
+  const [weather, events, [ingest], [hist]] = await Promise.all([
     fetchWeather().catch((err) => (errors.push(String(err)), [])),
-    fetchEvents().catch((err) => (errors.push(String(err)), [])),
+    upcomingEvents(db, new Date()),
+    db.query<{ ts: Date | null }>("select max(ts) as ts from ingest_runs"),
     db.query<{ collections: number; days: number; since: Date | null }>(
       `select count(*)::int as collections,
               count(distinct date_trunc('day', ts - interval '5 hours'))::int as days,
@@ -106,7 +109,10 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
     weather,
     city: null,
     surges: [],
-    events: [],
+    events: here
+      ? events.map((e) => (e.lat != null && e.lon != null ? { ...e, distanceKm: distanceKm(here, { lat: e.lat, lon: e.lon }) } : e))
+      : events,
+    eventsAt: ingest.ts ? new Date(ingest.ts).toISOString() : null,
     cells: [],
     errors,
   };
@@ -261,9 +267,9 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   }
 
   const now = at.getTime();
-  const happening = events.filter((e) => {
+  const happening = events.filter((e): e is PulseEvent & { lat: number; lon: number } => {
     const t = Date.parse(e.start);
-    return t > now - 3 * 3600_000 && t < now + 3 * 3600_000;
+    return e.lat != null && e.lon != null && t > now - 3 * 3600_000 && t < now + 3 * 3600_000;
   });
   for (const s of surges) {
     s.events = happening.filter((e) => distanceKm(s, e) < NEARBY_KM);
@@ -274,9 +280,5 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   // Nearby surges matter more; a 3km walk halves the rank.
   const rank = (s: Surge) => (s.distanceKm == null ? s.score : s.score / (1 + s.distanceKm / 3));
   pulse.surges = surges.sort((a, b) => rank(b) - rank(a)).slice(0, 25);
-  pulse.events = events
-    .filter((e) => Date.parse(e.start) > Date.now() - 2 * 3600_000)
-    .map((e) => (here ? { ...e, distanceKm: distanceKm(here, e) } : e))
-    .slice(0, 40);
   return pulse;
 }
