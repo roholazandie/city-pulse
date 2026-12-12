@@ -6,7 +6,11 @@ import type { Pulse } from "@/lib/surge";
 import { KIND } from "./kinds";
 
 const DARK = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-const TILES = `https://{s}.basemaps.cartocdn.com/${DARK ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
+// Esri's canvas basemaps don't need an API key (CARTO's now do).
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
+const SHADE = DARK ? "Dark" : "Light";
+const BASE_TILES = `${ESRI}/World_${SHADE}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
+const LABEL_TILES = `${ESRI}/World_${SHADE}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`;
 
 /** Blue when emptier than usual, orange when fuller; grey when there's no baseline. */
 function cellColor(z: number | null): string {
@@ -20,10 +24,8 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: { lat: n
   const center = here ?? BOSTON;
   return (
     <MapContainer center={[center.lat, center.lon]} zoom={13} className="h-full w-full" scrollWheelZoom>
-      <TileLayer
-        url={TILES}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
-      />
+      <TileLayer url={BASE_TILES} maxZoom={16} attribution="Esri, HERE, Garmin, &copy; OpenStreetMap contributors" />
+      <TileLayer url={LABEL_TILES} maxZoom={16} />
       {pulse.cells.map((c) => (
         <CircleMarker
           key={c.cell}
