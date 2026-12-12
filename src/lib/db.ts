@@ -121,6 +121,10 @@ const SCHEMA = [
      primary key (device, event_id)
    )`,
   `alter table push_subscriptions add column if not exists device text`,
+  // Geocoding retries: which lookup method last ran, what was searched, and the model's address guess.
+  `alter table venues add column if not exists attempt smallint not null default 1`,
+  `alter table venues add column if not exists label text`,
+  `alter table venues add column if not exists suggested text`,
   // Small key/value store for housekeeping timestamps.
   `create table if not exists meta (
      key text primary key,

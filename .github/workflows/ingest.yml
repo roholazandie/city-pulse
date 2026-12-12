@@ -6,10 +6,15 @@ on:
   schedule:
     - cron: "0 12 * * *"
   workflow_dispatch:
+    inputs:
+      fresh:
+        description: "Re-read today's pages even if they look unchanged"
+        type: boolean
+        default: false
 jobs:
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - run: |
-          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/ingest"
+          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/ingest${{ inputs.fresh && '?fresh=1' || '' }}"

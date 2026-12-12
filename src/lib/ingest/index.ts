@@ -2,14 +2,17 @@ import { createHash } from "node:crypto";
 import { getDb, type Db } from "../db";
 import { localDate } from "../geo";
 import { fetchWeather } from "../sources/weather";
-import { geocodeEvents } from "./geocode";
+import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "./geocode";
 import { chunk } from "./html";
-import { curateEvents, extractEvents, type ExtractedEvent, type Usage } from "./llm";
+import { curateEvents, extractEvents, suggestVenueAddresses, type ExtractedEvent, type Usage } from "./llm";
 import { listingPages, readPage, readTicketmaster, type Page, type PageContent } from "./sources";
 
-const CHUNK_CHARS = 24_000;
+// Long lists make the model skip entries; ~12k characters (about 60 listings) keeps it thorough.
+const CHUNK_CHARS = 12_000;
 const LLM_CONCURRENCY = 12;
-const GEOCODE_PER_RUN = 30;
+// Venue lookups mostly happen during collections; the daily run adds a longer pass.
+const GEOCODE_BUDGET_MS = 40_000;
+const ADDRESS_BATCH = 60;
 const DAYS = Number(process.env.EVENTS_DAYS ?? 7);
 // Today's page is re-read whenever its events change; later days are re-read at
 // most every few days, which keeps the daily run to about one or two pages.
@@ -40,14 +43,32 @@ interface EventRow {
 
 export interface IngestSummary {
   ts: string;
-  pages: { source: string; url: string; events: number; cached: boolean; error?: string }[];
+  /** `events` is what this run extracted; `kept` includes earlier runs' finds for the same page. */
+  pages: { source: string; url: string; events: number; kept?: number; cached: boolean; error?: string }[];
   extracted: number;
   upserted: number;
   merged: number;
   picks: number;
   geocoded: number;
+  addressesSuggested: number;
   usage: Usage;
   errors: string[];
+}
+
+/** Caps concurrent calls across every page in a run. */
+function gate(limit: number) {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= limit) await new Promise<void>((ok) => queue.push(ok));
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      queue.shift()?.();
+    }
+  };
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -97,8 +118,10 @@ async function extractPage(
   page: Page,
   content: PageContent,
   isToday: boolean,
+  fresh: boolean,
+  run: <T>(fn: () => Promise<T>) => Promise<T>,
   usage: Usage,
-): Promise<{ events: ExtractedEvent[]; cached: boolean }> {
+): Promise<{ events: ExtractedEvent[]; extracted: number; cached: boolean }> {
   // Listing pages rotate promo slots on every load, so a page counts as unchanged when
   // its set of linked events is nearly the same; a max age still catches edits.
   const linkSet = [...new Set(content.links)].sort();
@@ -107,27 +130,40 @@ async function extractPage(
     `select hash, links, events from source_pages where url = $1 and fetched_at > now() - interval '${isToday ? TODAY_MAX_AGE_HOURS : FUTURE_MAX_AGE_HOURS} hours'`,
     [page.url],
   );
-  if (prev && (!isToday || prev.hash === hash || nearlySame(prev.links, linkSet))) return { events: prev.events, cached: true };
+  const unchanged = prev && (!isToday || prev.hash === hash || nearlySame(prev.links, linkSet));
+  if (unchanged && !(fresh && isToday)) return { events: prev.events, extracted: 0, cached: true };
 
   const parts = chunk(content.text, CHUNK_CHARS);
-  const results = await mapLimit(parts, LLM_CONCURRENCY, (part) =>
-    extractEvents(page.source, page.url, page.dates, part, usage),
+  const results = await Promise.all(
+    parts.map((part) => run(() => extractEvents(page.source, page.url, page.dates, part, usage))),
   );
   const resolve = (url: string | null) => {
     const id = url?.match(/^\[?L(\d+)\]?$/)?.[1];
     if (id) return content.links[Number(id)] ?? null;
     return url && /^https?:\/\//.test(url) ? url : null;
   };
-  const events = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
+  const found = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
+
+  // Keep what earlier runs found on this page too: one pass can miss listings that another catches.
+  const [earlier] = await db.query<{ events: ExtractedEvent[] }>("select events from source_pages where url = $1", [page.url]);
+  const foundTokens = found.map((e) => titleTokens(e.title));
+  const events = [
+    ...found,
+    ...(earlier?.events ?? []).filter((old) => {
+      const t = titleTokens(old.title);
+      return !foundTokens.some((f) => similar(f, t));
+    }),
+  ];
   await db.query(
     `insert into source_pages (url, source, hash, events, links, fetched_at) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,now())
      on conflict (url) do update set hash = $3, events = $4::text::jsonb, links = $5::text::jsonb, fetched_at = now()`,
     [page.url, page.source, hash, JSON.stringify(events), JSON.stringify(linkSet)],
   );
-  return { events, cached: false };
+  return { events, extracted: found.length, cached: false };
 }
 
-export async function ingestEvents(): Promise<IngestSummary> {
+/** `fresh` re-reads today's pages even when they look unchanged, e.g. to check extraction quality. */
+export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummary> {
   const db = await getDb();
   const now = new Date();
   const dates = Array.from({ length: DAYS }, (_, i) => localDate(new Date(now.getTime() + i * 24 * 3600_000)));
@@ -140,6 +176,7 @@ export async function ingestEvents(): Promise<IngestSummary> {
     merged: 0,
     picks: 0,
     geocoded: 0,
+    addressesSuggested: 0,
     usage: { calls: 0, input: 0, output: 0 },
     errors: [],
   };
@@ -156,12 +193,14 @@ export async function ingestEvents(): Promise<IngestSummary> {
     return r.value ? [{ page, content: r.value }] : [];
   });
 
-  // Pages run concurrently; chunks within a page share the same limit.
+  // Pages run concurrently; every chunk from every page shares one limit on model calls.
+  const run = gate(LLM_CONCURRENCY);
   const extracted = await Promise.all(
     work.map(async ({ page, content }) => {
       try {
-        const { events, cached } = await extractPage(db, page, content, page.dates[0] === today, summary.usage);
-        summary.pages.push({ source: page.source, url: page.url, events: events.length, cached });
+        const isToday = page.dates[0] === today;
+        const { events, extracted, cached } = await extractPage(db, page, content, isToday, fresh, run, summary.usage);
+        summary.pages.push({ source: page.source, url: page.url, events: extracted, kept: events.length, cached });
         return events.map((e) => ({ ...e, ref: { source: page.source, url: e.url ?? page.url } }));
       } catch (err) {
         summary.pages.push({ source: page.source, url: page.url, events: 0, cached: false, error: String(err) });
@@ -260,7 +299,21 @@ export async function ingestEvents(): Promise<IngestSummary> {
     summary.errors.push(`curate: ${err}`);
   }
   try {
-    summary.geocoded = await geocodeEvents(db, GEOCODE_PER_RUN);
+    // Venues no map search could find: ask the model for street addresses in one batch.
+    const missing = await venuesNeedingAddress(db, ADDRESS_BATCH);
+    if (missing.length) {
+      const addresses = await suggestVenueAddresses(
+        missing.map((v) => v.label),
+        summary.usage,
+      );
+      for (const [i, v] of missing.entries()) await saveSuggestion(db, v.key, addresses[i]);
+      summary.addressesSuggested = addresses.filter(Boolean).length;
+    }
+  } catch (err) {
+    summary.errors.push(`addresses: ${err}`);
+  }
+  try {
+    summary.geocoded = (await geocodeEvents(db, GEOCODE_BUDGET_MS)).located;
   } catch (err) {
     summary.errors.push(`geocode: ${err}`);
   }

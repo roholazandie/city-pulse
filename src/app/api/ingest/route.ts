@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
-    const summary = await ingestEvents();
+    const summary = await ingestEvents({ fresh: new URL(request.url).searchParams.has("fresh") });
     const digests = await notifyDigest(await getDb()).catch((err) => {
       summary.errors.push(`digest: ${err}`);
       return 0;

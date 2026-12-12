@@ -74,6 +74,20 @@ const CURATE_SYSTEM = `You are the editor of a personal Boston events feed. You 
 1. Find duplicates: entries that describe the same real-world event (same thing, compatible time and venue) even when titles differ. Keep the most complete entry.
 2. Pick up to 5 of the day's best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip anything well outside Greater Boston (more than about 15 miles from downtown). Mix categories rather than picking five of one kind. Each why is one sentence for the reader saying concretely what makes it worth going; refer to the day correctly relative to "Now" ("tonight", "tomorrow", or the weekday), and don't mention scores, source counts or listing sites.`;
 
+const VenueAddresses = z.object({
+  venues: z.array(z.object({ id: z.number(), address: z.string().nullable() })),
+});
+
+const ADDRESS_SYSTEM = `You know Greater Boston well. For each venue (name and sometimes a neighborhood), give its street address as "number street, city" if you know it confidently, otherwise null. Never guess a plausible-looking address; null is better than wrong.`;
+
+/** Street addresses for venues the map services couldn't find by name. */
+export async function suggestVenueAddresses(labels: string[], usage: Usage): Promise<(string | null)[]> {
+  const user = labels.map((l, i) => `${i}: ${l}`).join("\n");
+  const out = await parse(VenueAddresses, ADDRESS_SYSTEM, user, "low", usage);
+  const byId = new Map(out.venues.map((v) => [v.id, v.address]));
+  return labels.map((_, i) => byId.get(i) ?? null);
+}
+
 export interface Usage {
   calls: number;
   input: number;
