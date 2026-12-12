@@ -141,6 +141,15 @@ const SCHEMA = [
      muted jsonb not null default '[]'::jsonb,
      updated_at timestamptz not null default now()
    )`,
+  // Generated evening plans: kept for history and to cap how many the app makes per day.
+  `create table if not exists plans (
+     id bigserial primary key,
+     device text not null,
+     created_at timestamptz not null default now(),
+     date date not null,
+     mood text,
+     plan jsonb not null
+   )`,
   // Small key/value store for housekeeping timestamps.
   `create table if not exists meta (
      key text primary key,

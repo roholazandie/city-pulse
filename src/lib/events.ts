@@ -52,6 +52,14 @@ export async function eventsOn(db: Db, date: string, now: Date): Promise<PulseEv
   return rows.map(toEvent);
 }
 
+export async function eventsByIds(db: Db, ids: string[]): Promise<PulseEvent[]> {
+  if (!ids.length) return [];
+  const rows = await db.query<Record<string, never>>(`select ${COLUMNS} from events where id = any($1::text[])`, [
+    `{${ids.join(",")}}`,
+  ]);
+  return rows.map(toEvent);
+}
+
 function toEvent(r: Record<string, never>): PulseEvent {
   return {
     id: r.id,

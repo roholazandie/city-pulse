@@ -65,6 +65,14 @@ Thumbs up or down on any event, and hide whole categories under **Tune** on the 
 - **Save.** Star any event. Starred events show under "Your plans" for their day and are tied to the browser by a random device id (`saved_events`). If alerts are on, a reminder arrives about an hour before the event starts; it goes out during the 10-minute collection run.
 - **Get there.** `/api/directions?from=lat,lon&to=lat,lon` finds one-seat T and bus rides using live MBTA predictions near you. It then checks, with one schedules request, which of those trips stop near the venue, and estimates walk, ride and arrival times. Rides that would arrive later than just walking are dropped. Trips that need a transfer fall back to a transit-directions link in Apple or Google Maps. This takes 3 MBTA requests per lookup; set `MBTA_API_KEY` to raise the rate limit above 20 requests a minute.
 
+## Plan my night
+
+On the Events tab, **Plan it** (optionally Lively, Low-key or Free) sends up to 60 of that evening's events, plus the weather and your taste, to Claude. It strings 2–3 of them into an evening, using only listed events and never invented venues. The server then adds walking times between stops and, for a first stop starting soon, live T options from you (`/api/plan`). Plans are stored in `plans`. Each costs about a cent, so the app caps them at 15 per device and 40 in total per day.
+
+## Fast and offline
+
+The service worker (`public/sw.js`) keeps the app shell, static assets and the last response for each tab and date. On launch the app first asks for the cached copy (`x-bp-cache: only`), paints it right away, then replaces it with fresh data. With no connection, it keeps showing the last saved view.
+
 ## Storage and health
 
 - **Storage.** Each snapshot is about 450 rows (roughly 70 KB). Once a snapshot is 2 hours old, it's folded into `cell_baselines`: a running mean and variance for each cell, weekday/weekend and half-hour slot (about 43k rows, a fixed size). Raw snapshots are deleted after 10 days, so the database stays around 100 MB instead of growing about 10 MB a day.

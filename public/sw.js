@@ -1,4 +1,76 @@
-// Service worker: shows Boston Pulse push notifications and opens the app when one is tapped.
+// Service worker: makes the app open instantly (and offline) from cache, and shows push notifications.
+
+const CACHE = "boston-pulse-v1";
+
+self.addEventListener("install", () => self.skipWaiting());
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+/**
+ * Cache key for live data. Location changes every few meters, so it's left out: a cached
+ * answer from a block away is still a fine first paint before fresh data arrives.
+ */
+function dataKey(url) {
+  if (url.pathname === "/api/pulse") return "/api/pulse";
+  if (url.pathname === "/api/events") return `/api/events?date=${url.searchParams.get("date") ?? ""}`;
+  return null;
+}
+
+async function networkFirst(request, key) {
+  const cache = await caches.open(CACHE);
+  try {
+    const res = await fetch(request);
+    if (res.ok) cache.put(key, res.clone());
+    return res;
+  } catch (err) {
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    throw err;
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const res = await fetch(request);
+  if (res.ok) cache.put(request, res.clone());
+  return res;
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const key = dataKey(url);
+  if (key) {
+    // The app asks for the cached copy first (x-bp-cache: only) to paint immediately.
+    if (request.headers.get("x-bp-cache") === "only") {
+      event.respondWith(
+        caches.match(key).then((hit) => hit ?? new Response(null, { status: 504, statusText: "not cached" })),
+      );
+    } else {
+      event.respondWith(networkFirst(request, key));
+    }
+    return;
+  }
+  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+    event.respondWith(cacheFirst(request));
+    return;
+  }
+  if (request.mode === "navigate") {
+    event.respondWith(networkFirst(request, "/"));
+  }
+});
 
 self.addEventListener("push", (event) => {
   let data = {};

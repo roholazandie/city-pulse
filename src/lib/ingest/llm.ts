@@ -88,6 +88,32 @@ export async function suggestVenueAddresses(labels: string[], usage: Usage): Pro
   return labels.map((_, i) => byId.get(i) ?? null);
 }
 
+const NightPlan = z.object({
+  title: z.string().describe("A short name for the evening, max 40 chars"),
+  summary: z.string().describe("One or two sentences on the shape of the night"),
+  stops: z
+    .array(
+      z.object({
+        id: z.string().describe("Event id from the list"),
+        note: z.string().describe("What to do there or why it fits, max 110 chars"),
+        after: z.string().nullable().describe("Optional tip for the gap before the next stop, e.g. dinner nearby; null if none"),
+      }),
+    )
+    .describe("2 or 3 stops in the order to visit them"),
+});
+export type NightPlan = z.infer<typeof NightPlan>;
+
+const PLAN_SYSTEM = `You plan an evening out in Boston for one person from a list of real events. Pick 2 or 3 events that work in sequence: the times must not overlap (allow travel time between them), places should be reasonably close or easy to reach by T, and the night should have a natural arc. Use only ids from the list; never invent events or venues. In tips, you may suggest a kind of food or a neighborhood to eat in, but don't name specific restaurants or bars. Match the mood if one is given, and respect the reader's taste.`;
+
+/** Builds a 2-3 stop evening from the candidate events. */
+export async function planNight(lines: string[], context: string, usage: Usage): Promise<NightPlan> {
+  const user = `${context}
+
+Candidate events (id | start | end | title | venue | neighborhood | category | price | interest | walk from you):
+${lines.join("\n")}`;
+  return parse(NightPlan, PLAN_SYSTEM, user, "medium", usage);
+}
+
 export interface Usage {
   calls: number;
   input: number;

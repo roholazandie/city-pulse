@@ -1,9 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Directions } from "@/lib/directions";
 import type { PulseEvent } from "@/lib/events";
+import type { Plan } from "@/lib/plan";
 import type { Pulse, Surge } from "@/lib/surge";
 import Alerts from "./Alerts";
 import { deviceId } from "./device";
@@ -37,9 +38,12 @@ function useTab(): [Tab, (t: Tab) => void] {
   return [tab, setTab];
 }
 
-async function fetchPulse(loc: Here): Promise<Pulse> {
+/** Asks the service worker for its last copy, to paint before the network answers. */
+const CACHED = { headers: { "x-bp-cache": "only" } };
+
+async function fetchPulse(loc: Here, init?: RequestInit): Promise<Pulse> {
   const qs = loc ? `?lat=${loc.lat}&lon=${loc.lon}` : "";
-  const res = await fetch(`/api/pulse${qs}`, { cache: "no-store" });
+  const res = await fetch(`/api/pulse${qs}`, { cache: "no-store", ...init });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error ?? res.statusText);
   return json;
@@ -87,17 +91,23 @@ export default function PulseApp() {
   const [tab, setTab] = useTab();
   const [alertsOpen, setAlertsOpen] = useState(false);
 
-  const load = useCallback(
-    (loc: Here) =>
-      fetchPulse(loc).then(
-        (p) => {
-          setPulse(p);
-          setError(null);
-        },
-        (err) => setError(String(err)),
-      ),
-    [],
-  );
+  // Paint the last cached pulse at once on launch, then replace it when fresh data arrives.
+  const fresh = useRef(false);
+  const load = useCallback((loc: Here) => {
+    if (!fresh.current) fetchPulse(loc, CACHED).then((p) => !fresh.current && setPulse(p), () => {});
+    return fetchPulse(loc).then(
+      (p) => {
+        fresh.current = true;
+        setPulse(p);
+        setError(null);
+      },
+      (err) => setError(String(err)),
+    );
+  }, []);
+
+  useEffect(() => {
+    navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  }, []);
 
   const refresh = () => {
     setLoading(true);
@@ -154,8 +164,10 @@ export default function PulseApp() {
         {pulse && <StatusLine pulse={pulse} here={here} />}
 
         {error && (
-          <p className="mt-4 rounded-2xl border border-border bg-surface p-4 text-sm">
-            Couldn&apos;t load the latest data: {error}. Pull to refresh or tap the refresh button.
+          <p className="mb-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">
+            {pulse
+              ? `Offline or the server didn't answer, so this is the last saved view (${ago(pulse.collectedAt)}). Tap refresh to try again.`
+              : `Couldn't load Boston Pulse: ${error}. Check your connection and tap refresh.`}
           </p>
         )}
         {!pulse && !error && <Loading label="Taking Boston's pulse…" />}
@@ -516,13 +528,13 @@ function upcomingDays(): { date: string; weekday: string; day: string; long: str
   });
 }
 
-async function fetchEvents(date: string, here: Here): Promise<PulseEvent[]> {
+async function fetchEvents(date: string, here: Here, init?: RequestInit): Promise<PulseEvent[]> {
   const qs = new URLSearchParams({ date });
   if (here) {
     qs.set("lat", here.lat.toFixed(3));
     qs.set("lon", here.lon.toFixed(3));
   }
-  const res = await fetch(`/api/events?${qs}`, { cache: "no-store" });
+  const res = await fetch(`/api/events?${qs}`, { cache: "no-store", ...init });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error ?? res.statusText);
   return json.events;
@@ -590,8 +602,17 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
   const key = `${date}|${here?.lat.toFixed(3)}|${here?.lon.toFixed(3)}`;
   useEffect(() => {
     let live = true;
+    let gotFresh = false;
+    // Cached day first for an instant list, then the network copy replaces it.
+    fetchEvents(date, here, CACHED).then((events) => live && !gotFresh && setLoaded({ key, events }), () => {});
     fetchEvents(date, here).then(
-      (events) => live && (setLoaded({ key, events }), setError(null)),
+      (events) => {
+        gotFresh = true;
+        if (live) {
+          setLoaded({ key, events });
+          setError(null);
+        }
+      },
       (err) => live && setError(String(err)),
     );
     return () => {
@@ -673,6 +694,8 @@ function EventsView({ here, updatedAt }: { here: Here; updatedAt: string | null 
           </Chip>
         ))}
       </div>
+
+      <PlanCard key={date} date={date} label={selected.long} {...actions} />
 
       {tuning && (
         <section className="mt-3 rounded-2xl bg-surface p-4 text-sm">
@@ -873,6 +896,143 @@ function EventActions({ event: e, here, saved, toggleSave, votes, castVote }: { 
         </span>
       </div>
       {open && to && here && <GetThere from={here} to={to} />}
+    </div>
+  );
+}
+
+const MOOD_LABEL = { lively: "Lively", "low-key": "Low-key", free: "Free" } as const;
+type MoodId = keyof typeof MOOD_LABEL;
+
+async function fetchPlan(date: string, here: Here, mood: MoodId | null): Promise<Plan> {
+  const res = await fetch("/api/plan", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ device: deviceId(), date, mood, ...(here ?? {}) }),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error ?? res.statusText);
+  return json;
+}
+
+/** One tap: Claude strings two or three of the day's evening events into a night out. */
+function PlanCard({ date, label, ...actions }: { date: string; label: string } & RowActions) {
+  const [mood, setMood] = useState<MoodId | null>(null);
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "loading" } | { kind: "plan"; plan: Plan } | { kind: "error"; message: string }>({
+    kind: "idle",
+  });
+
+  const go = () => {
+    setState({ kind: "loading" });
+    fetchPlan(date, actions.here, mood).then(
+      (plan) => setState({ kind: "plan", plan }),
+      (err) => setState({ kind: "error", message: String(err instanceof Error ? err.message : err) }),
+    );
+  };
+
+  const evening = label === "Today" ? "tonight" : label === "Tomorrow" ? "tomorrow night" : `${label.split(",")[0]} night`;
+  if (state.kind !== "plan") {
+    return (
+      <section className="mt-4 rounded-2xl bg-harbor p-4 text-white">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-[20px] font-bold leading-tight [font-stretch:88%]">Plan {evening}</h2>
+            <p className="mt-0.5 text-[13px] text-white/70">Two or three of the best events, in an order that works.</p>
+          </div>
+          <span className="shrink-0">
+            <LogoMark size={30} tile={false} />
+          </span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px]">
+          {(Object.keys(MOOD_LABEL) as MoodId[]).map((m) => (
+            <button
+              key={m}
+              onClick={() => setMood(mood === m ? null : m)}
+              aria-pressed={mood === m}
+              className={`rounded-full px-3 py-1.5 font-medium ${mood === m ? "bg-white text-harbor" : "bg-white/10 text-white/85"}`}
+            >
+              {MOOD_LABEL[m]}
+            </button>
+          ))}
+          <button
+            onClick={go}
+            disabled={state.kind === "loading"}
+            className="ml-auto rounded-full bg-accent px-4 py-1.5 font-semibold text-accent-ink disabled:opacity-60"
+          >
+            {state.kind === "loading" ? "Planning…" : "Plan it"}
+          </button>
+        </div>
+        {state.kind === "error" && <p className="mt-3 text-[13px] text-white/80">{state.message}</p>}
+      </section>
+    );
+  }
+
+  const { plan } = state;
+  const allSaved = plan.stops.every((s) => actions.saved.has(s.event.id));
+  return (
+    <section className="mt-4 rounded-2xl bg-surface p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">Your night</p>
+          <h2 className="font-display text-[20px] font-bold leading-tight [font-stretch:88%]">{plan.title}</h2>
+        </div>
+        <button onClick={() => setState({ kind: "idle" })} className="shrink-0 text-[13px] font-medium text-muted">
+          Close
+        </button>
+      </div>
+      <p className="mt-1 text-[14px] text-muted">{plan.summary}</p>
+      <ol className="mt-3 grid gap-0">
+        {plan.stops.map((s, i) => (
+          <li key={s.event.id} className="grid gap-2">
+            <Leg leg={s.leg} first={i === 0} />
+            <div className="grid gap-1 rounded-xl bg-surface-2 p-3">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-muted">{time(s.event.start)}</span>
+                <EventTitle event={s.event} className="font-display text-[16px] font-semibold leading-snug [font-stretch:92%]" />
+              </div>
+              <div className="flex min-w-0 text-[13px] text-muted">
+                <EventPlace event={s.event} />
+              </div>
+              <p className="text-[14px]">{s.note}</p>
+            </div>
+            {s.after && <p className="pl-3 text-[13px] italic text-muted">{s.after}</p>}
+          </li>
+        ))}
+      </ol>
+      <div className="mt-3 flex gap-4 border-t border-border pt-3 text-[13px] font-medium">
+        <button
+          onClick={() => plan.stops.forEach((s) => !actions.saved.has(s.event.id) && actions.toggleSave(s.event.id))}
+          disabled={allSaved}
+          className="text-accent disabled:text-muted"
+        >
+          {allSaved ? "Saved to your plans" : "Save these"}
+        </button>
+        <button onClick={go} className="text-muted">
+          Try another
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Leg({ leg, first }: { leg: Plan["stops"][number]["leg"]; first: boolean }) {
+  if (leg.walkMin == null && !leg.transit.length) return first ? null : <span className="ml-5 h-3 w-px bg-border" />;
+  const ride = leg.transit[0];
+  return (
+    <div className="flex items-center gap-2 py-1 pl-3 text-[12px] text-muted">
+      <span className="h-4 w-px bg-border" />
+      {ride ? (
+        <>
+          <span className="rounded px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ background: `#${ride.color}` }}>
+            {ride.name}
+          </span>
+          <span>
+            {ride.fromStop} → {ride.toStop}, leave by {time(ride.leaveAt)}
+            {leg.walkMin != null && ` (or ${leg.walkMin} min walk)`}
+          </span>
+        </>
+      ) : (
+        <span>{leg.walkMin} min walk{first ? " from you" : ""}</span>
+      )}
     </div>
   );
 }
