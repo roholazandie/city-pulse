@@ -279,6 +279,18 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
 
   // Nearby surges matter more; a 3km walk halves the rank.
   const rank = (s: Surge) => (s.distanceKm == null ? s.score : s.score / (1 + s.distanceKm / 3));
-  pulse.surges = surges.sort((a, b) => rank(b) - rank(a)).slice(0, 25);
+  // Neighboring cells often share a place name; show one row per place, keeping the strongest.
+  const byPlace = new Map<string, Surge>();
+  for (const s of surges.sort((a, b) => rank(b) - rank(a))) {
+    const first = byPlace.get(s.place);
+    if (!first) {
+      byPlace.set(s.place, s);
+      continue;
+    }
+    for (const r of s.reasons) if (!first.reasons.includes(r)) first.reasons.push(r);
+    for (const a of s.alerts) if (!first.alerts.some((x) => x.header === a.header)) first.alerts.push(a);
+    for (const e of s.events) if (!first.events.some((x) => x.id === e.id)) first.events.push(e);
+  }
+  pulse.surges = [...byPlace.values()].slice(0, 25);
   return pulse;
 }

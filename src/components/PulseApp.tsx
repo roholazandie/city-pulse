@@ -90,9 +90,6 @@ export default function PulseApp() {
     };
   }, [lat, lon, load]);
 
-  const weather = pulse?.weather[0];
-  const learning = pulse && pulse.history.days < BASELINE_DAYS;
-
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 flex flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="flex items-start justify-between gap-3">
@@ -133,45 +130,7 @@ export default function PulseApp() {
 
       <Alerts here={here} open={alertsOpen} />
 
-      {pulse && (
-        <section className="mt-4 grid grid-cols-2 gap-2 text-sm">
-          {weather && (
-            <Stat label={weather.name} value={`${weather.temperature}°${weather.unit}`} sub={weather.short} />
-          )}
-          {pulse.city && (
-            <Stat
-              label="Bus delays"
-              value={`${pulse.city.trafficAlerts} routes`}
-              sub={
-                pulse.city.delayZ == null
-                  ? `${pulse.city.delayMinutes} min total`
-                  : `${pulse.city.delayMinutes} min total · ${describeZ(pulse.city.delayZ)}`
-              }
-            />
-          )}
-        </section>
-      )}
-
-      {learning && (
-        <section className="mt-3 rounded-xl border border-border bg-surface p-3 text-sm">
-          <div className="flex justify-between">
-            <span className="font-medium">Learning Boston&apos;s rhythm</span>
-            <span className="text-muted">
-              day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS} · {pulse.history.collections} snapshots
-            </span>
-          </div>
-          <div className="mt-2 h-1.5 rounded-full bg-border overflow-hidden">
-            <div
-              className="h-full bg-accent"
-              style={{ width: `${Math.min(100, (pulse.history.days / BASELINE_DAYS) * 100)}%` }}
-            />
-          </div>
-          <p className="mt-2 text-muted">
-            Until a neighborhood has a few days of history for this time slot, only obvious hotspots and MBTA
-            event alerts show up.
-          </p>
-        </section>
-      )}
+      {pulse && <StatusLine pulse={pulse} />}
 
       <nav className="mt-4 grid grid-cols-3 rounded-xl border border-border bg-surface p-1 text-sm">
         {(["list", "events", "map"] as const).map((t) => (
@@ -195,9 +154,7 @@ export default function PulseApp() {
               Nothing unusual right now. Boston is running normal.
             </p>
           )}
-          {pulse.surges.map((s) => (
-            <SurgeCard key={s.id} surge={s} />
-          ))}
+          {pulse.surges.length > 0 && <SurgeList surges={pulse.surges} />}
 
         </section>
       )}
@@ -224,70 +181,146 @@ function describeZ(z: number): string {
   return "typical";
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function StatusLine({ pulse }: { pulse: Pulse }) {
+  const [open, setOpen] = useState(false);
+  const weather = pulse.weather[0];
+  const learning = pulse.history.days < BASELINE_DAYS;
+  const parts = [
+    weather && `${weather.temperature}°${weather.unit} ${weather.short.toLowerCase()}`,
+    pulse.city && `${pulse.city.trafficAlerts} bus routes delayed`,
+    learning && `learning ${Math.max(1, pulse.history.days)}/${BASELINE_DAYS}`,
+  ].filter(Boolean);
+
   return (
-    <div className="rounded-xl border border-border bg-surface p-3">
-      <div className="text-muted text-xs">{label}</div>
-      <div className="text-lg font-semibold">{value}</div>
-      <div className="text-muted text-xs truncate">{sub}</div>
-    </div>
+    <section className="mt-3 text-sm">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 text-left text-muted">
+        <span className="truncate">{parts.join(" · ")}</span>
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2 rounded-xl border border-border bg-surface p-3 text-muted">
+          {weather && <p>{weather.detail}</p>}
+          {pulse.city && (
+            <p>
+              {pulse.city.trafficAlerts} bus routes delayed, {pulse.city.delayMinutes} min in total
+              {pulse.city.delayZ != null && ` (${describeZ(pulse.city.delayZ)})`}.
+            </p>
+          )}
+          {learning && (
+            <div>
+              <p>
+                Learning Boston&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS},{" "}
+                {pulse.history.collections} snapshots. Until a neighborhood has a few days of history for this time
+                slot, only obvious hotspots and MBTA event alerts show up.
+              </p>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
+                <div className="h-full bg-accent" style={{ width: `${Math.min(100, (pulse.history.days / BASELINE_DAYS) * 100)}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
-function SurgeCard({ surge }: { surge: Surge }) {
-  const kind = KIND[surge.kind];
+function Chevron({ open }: { open: boolean }) {
   return (
-    <article className="rounded-xl border border-border bg-surface p-4" style={{ borderLeft: `4px solid ${kind.color}` }}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-xs font-medium uppercase tracking-wide" style={{ color: kind.color }}>
-            {kind.label}
-            {surge.confidence === "learning" && <span className="text-muted normal-case"> · no baseline yet</span>}
-          </div>
-          <h3 className="text-lg font-semibold leading-tight mt-0.5">{surge.place}</h3>
-          {surge.distanceKm != null && <p className="text-sm text-muted">{walk(surge.distanceKm)}</p>}
-        </div>
-        <div className="text-right shrink-0">
-          <div className="text-2xl font-semibold tabular-nums">{surge.score.toFixed(1)}</div>
-          <div className="text-xs text-muted">signal</div>
-        </div>
-      </div>
-      <ul className="mt-3 space-y-1 text-sm">
-        {surge.reasons.map((r) => (
-          <li key={r} className="flex gap-2">
-            <span className="text-muted">•</span>
-            {r}
-          </li>
+    <svg
+      viewBox="0 0 24 24"
+      className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+const SURGES_SHOWN = 5;
+
+function SurgeList({ surges }: { surges: Surge[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? surges : surges.slice(0, SURGES_SHOWN);
+  return (
+    <>
+      <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
+        {shown.map((s) => (
+          <SurgeRow key={s.id} surge={s} />
         ))}
       </ul>
-      {surge.alerts.map((a) => (
-        <p key={a.header} className="mt-2 rounded-lg bg-background p-2 text-xs text-muted">
-          {a.header}
-        </p>
-      ))}
-      {surge.events.length > 0 && (
-        <ul className="mt-3 space-y-1 text-sm">
-          {surge.events.map((e) => (
-            <li key={e.id}>
-              <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2">
-                {e.name}
-              </a>{" "}
-              <span className="text-muted">
-                · {e.venue} · {time(e.start)}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {surges.length > SURGES_SHOWN && (
+        <button onClick={() => setAll(!all)} className="text-sm text-muted">
+          {all ? "Show fewer" : `Show ${surges.length - SURGES_SHOWN} more`}
+        </button>
       )}
-      <a
-        href={`https://www.google.com/maps/search/?api=1&query=${surge.lat},${surge.lon}`}
-        target="_blank"
-        rel="noreferrer"
-        className="mt-3 inline-block text-sm text-accent"
-      >
-        Open in Maps →
-      </a>
-    </article>
+    </>
+  );
+}
+
+function SurgeRow({ surge }: { surge: Surge }) {
+  const [open, setOpen] = useState(false);
+  const kind = KIND[surge.kind];
+  return (
+    <li>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-3 text-left">
+        <span
+          className="size-2.5 shrink-0 rounded-full"
+          style={{ background: kind.color, opacity: surge.confidence === "learning" ? 0.5 : 1 }}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{surge.place}</span>
+          <span className="block truncate text-xs text-muted">
+            {surge.events[0]?.name ?? surge.alerts[0]?.label ?? kind.label}
+          </span>
+        </span>
+        {surge.distanceKm != null && <span className="shrink-0 text-xs text-muted">{surge.distanceKm.toFixed(1)} km</span>}
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3 pl-8 text-sm">
+          <p className="text-xs font-medium" style={{ color: kind.color }}>
+            {kind.label}
+            {surge.confidence === "learning" && <span className="font-normal text-muted"> · no baseline yet</span>}
+            {surge.distanceKm != null && <span className="font-normal text-muted"> · {walk(surge.distanceKm)}</span>}
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {surge.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          {surge.alerts.map((a) => (
+            <p key={a.header} className="mt-2 rounded-lg bg-background p-2 text-xs text-muted">
+              {a.header}
+            </p>
+          ))}
+          {surge.events.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {surge.events.map((e) => (
+                <li key={e.id}>
+                  <a href={e.url ?? e.sources[0]?.url} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-2">
+                    {e.name}
+                  </a>{" "}
+                  <span className="text-muted">
+                    · {e.venue} · {time(e.start)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${surge.lat},${surge.lon}`}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-block text-accent"
+          >
+            Open in Maps →
+          </a>
+        </div>
+      )}
+    </li>
   );
 }
 
