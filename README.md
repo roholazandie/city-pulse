@@ -17,7 +17,7 @@ A personal surge detector for Boston. Every 10 minutes it saves a snapshot of th
 
 ## Event listings
 
-Every 4 hours, `/api/ingest` reads the listing sites (The Boston Calendar and Eventbrite, plus Ticketmaster if `TICKETMASTER_API_KEY` is set) and stores the results in the `events` table:
+Once a day (7 AM Boston), `/api/ingest` reads the listing sites (The Boston Calendar and Eventbrite, plus Ticketmaster if `TICKETMASTER_API_KEY` is set) and stores the results in the `events` table:
 
 1. **Read.** When a page has schema.org JSON-LD, that's used. Otherwise the page is flattened to plain text, and links are replaced with short ids (`[L12]`). Nothing depends on the page layout, so a site redesign doesn't break it.
 2. **Extract.** Claude turns each chunk into typed records: time, venue, category, price, a 1–10 interest score and a one-line "why". If a page's text hasn't changed since the last run, the saved extraction is reused and Claude isn't called.
@@ -44,7 +44,7 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
 2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min) and `ingest.yml` (events, every 4 h) handle the rest.
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min) and `ingest.yml` (events, daily) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
 Each snapshot is about 450 rows. Rows older than 180 days are deleted.

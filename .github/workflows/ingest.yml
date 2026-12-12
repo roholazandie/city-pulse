@@ -1,9 +1,10 @@
-# Gathers event listings and runs the LLM extraction + curation every 4 hours.
+# Gathers event listings and runs the LLM extraction + curation once a day (7 AM Boston, 12:00 UTC).
+# Run it by hand from the Actions tab ("Run workflow") for an extra refresh.
 # Uses the same COLLECT_URL and CRON_SECRET repo secrets as collect.yml.
 name: ingest-events
 on:
   schedule:
-    - cron: "15 */4 * * *"
+    - cron: "0 12 * * *"
   workflow_dispatch:
 jobs:
   ingest:
