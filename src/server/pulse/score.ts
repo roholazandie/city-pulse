@@ -1,5 +1,6 @@
 import type { PulseEvent } from "@/server/events/store";
 import type { Baseline } from "@/server/pulse/baseline";
+import type { UnlistedNote } from "@/server/pulse/unlisted";
 import { cellCenter, distanceKm, placeName } from "@/shared/geo";
 
 /**
@@ -36,6 +37,8 @@ export interface Surge {
   alerts: { header: string; label: string | null; endsAt: string | null }[];
   events: PulseEvent[];
   distanceKm?: number;
+  /** Set when nothing listed explains this surge: what the app found out about it. */
+  unlisted?: UnlistedNote;
 }
 
 export interface CellNow {

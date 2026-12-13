@@ -121,6 +121,54 @@ export interface Usage {
   calls: number;
   input: number;
   output: number;
+  /** Web searches run on the model's behalf (billed per search). */
+  searches?: number;
+}
+
+const DETECTIVE_SYSTEM = `You find out why part of Boston is unusually busy right now. Live sensors (bike docks, transit crowding) show a surge, and no event listing or MBTA alert explains it.
+
+Search the web for what is happening at that place and time: games, concerts, festivals, rallies or protests, street fairs, openings, graduations, conventions, emergencies, closures, or a regular weekly happening. A couple of focused searches is usually enough.
+
+Be honest: if nothing you find clearly fits the place and time, say NONE. A busy neighborhood on a Friday night is not a cause. End your answer with exactly these three lines:
+CAUSE: <what's going on, max 60 characters, or NONE>
+DETAIL: <one sentence for a local reader, or NONE>
+SOURCE: <the most useful URL you found, or NONE>`;
+
+/**
+ * Asks the model, with web search, why a place is busy. Returns its final text, which ends in
+ * CAUSE/DETAIL/SOURCE lines. Web search returns citations, which structured outputs don't
+ * accept, so the answer is plain text parsed by the caller.
+ */
+export async function investigateSurge(question: string, usage: Usage, maxSearches = 3): Promise<string> {
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: question }];
+  // A long server-side search loop can pause; resume it a couple of times at most.
+  for (let turn = 0; turn < 3; turn++) {
+    const res = await anthropic().messages.create({
+      model: env.eventsModel(),
+      max_tokens: 2000,
+      system: DETECTIVE_SYSTEM,
+      messages,
+      tools: [
+        {
+          type: "web_search_20250305",
+          name: "web_search",
+          max_uses: maxSearches,
+          user_location: { type: "approximate", city: "Boston", region: "Massachusetts", country: "US", timezone: "America/New_York" },
+        },
+      ],
+    });
+    usage.calls += 1;
+    usage.input += res.usage.input_tokens;
+    usage.output += res.usage.output_tokens;
+    usage.searches = (usage.searches ?? 0) + (res.usage.server_tool_use?.web_search_requests ?? 0);
+    if (res.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: res.content });
+      continue;
+    }
+    if (res.stop_reason === "refusal") throw new Error("model refused");
+    return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  }
+  throw new Error("search didn't finish");
 }
 
 async function parse<T extends z.ZodType>(

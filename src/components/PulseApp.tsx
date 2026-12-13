@@ -10,8 +10,10 @@ import Alerts from "@/components/Alerts";
 import { LogoMark } from "@/components/Logo";
 import { TabBar } from "@/components/TabBar";
 import { EventsView } from "@/components/events/EventsView";
+import { ExitsView } from "@/components/now/ExitsView";
 import { StatusLine } from "@/components/now/StatusLine";
 import { SurgesView } from "@/components/now/SurgesView";
+import { UnlistedView } from "@/components/now/UnlistedView";
 import { IconButton, Loading } from "@/components/ui";
 import type { Pulse } from "@/server/pulse/surge";
 
@@ -120,7 +122,14 @@ export default function PulseApp() {
         )}
         {!pulse && !error && <Loading label="Taking Boston's pulse…" />}
 
-        {pulse && tab === "surges" && <SurgesView surges={pulse.surges} />}
+        {pulse && tab === "surges" && (
+          <>
+            {/* Older cached pulses predate these fields. */}
+            <ExitsView exits={pulse.exits ?? []} asOf={pulse.generatedAt} />
+            <SurgesView surges={pulse.surges} />
+            {pulse.unlisted && <UnlistedView calendar={pulse.unlisted} />}
+          </>
+        )}
         {pulse && tab === "events" && <EventsView here={here} updatedAt={pulse.eventsAt} />}
         {pulse && tab === "map" && (
           <section className="mt-4 h-[calc(100dvh-13rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-80 overflow-hidden rounded-2xl border border-border">

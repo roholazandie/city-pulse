@@ -51,7 +51,13 @@ export async function notifySurges(db: Db, pulse: Pulse, now = new Date()): Prom
     let forSub = 0;
     for (const s of nearby) {
       if (forSub >= MAX_SURGE_ALERTS_PER_RUN) break;
-      const extra = s.events[0] ? ` · ${s.events[0].name}` : s.alerts[0]?.label ? ` · ${s.alerts[0].label}` : "";
+      const extra = s.events[0]
+        ? ` · ${s.events[0].name}`
+        : s.alerts[0]?.label
+          ? ` · ${s.alerts[0].label}`
+          : s.unlisted?.cause
+            ? ` · Not on any calendar: ${s.unlisted.cause}`
+            : "";
       const ok = await sendOnce(db, `surge:${s.id}:${today}:${subKey(sub)}`, sub, {
         title: `${KIND_TITLE[s.kind]}: ${s.place}`,
         body: `${s.reasons[0]}${extra}`,
@@ -62,6 +68,39 @@ export async function notifySurges(db: Db, pulse: Pulse, now = new Date()): Prom
         forSub++;
         sent++;
       }
+    }
+  }
+  return sent;
+}
+
+// The "heading out?" tip goes out this long before a starred show is expected to end.
+const EXIT_LEAD_MIN = 20;
+
+/**
+ * For starred games and shows at big venues: shortly before the crowd lets out, the quieter
+ * way home. Once per event per device.
+ */
+export async function notifyExits(db: Db, pulse: Pulse, now = new Date()): Promise<number> {
+  const due = pulse.exits.filter((x) => {
+    const toEnd = (Date.parse(x.endsAt) - now.getTime()) / 60_000;
+    return toEnd <= EXIT_LEAD_MIN && toEnd > -10;
+  });
+  let sent = 0;
+  for (const x of due) {
+    const subs = await db.query<Subscriber>(
+      `select s.endpoint, s.subscription, s.lat, s.lon, s.digest, s.surges
+       from saved_events v join push_subscriptions s on s.device = v.device where v.event_id = $1`,
+      [x.eventId],
+    );
+    const alt = x.alternatives[0];
+    for (const sub of subs) {
+      const ok = await sendOnce(db, `exit:${x.eventId}:${subKey(sub)}`, sub, {
+        title: `Leaving ${x.venue}?`,
+        body: `${x.main.name} stays packed until about ${bostonTime(x.clearsAt)}. ${alt.name} (${alt.lines}) is a ${alt.walkMin} min walk.`,
+        url: "/",
+        tag: `exit:${x.eventId}`,
+      });
+      if (ok) sent++;
     }
   }
   return sent;

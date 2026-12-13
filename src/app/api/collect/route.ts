@@ -1,9 +1,10 @@
 import { getDb } from "@/server/db/client";
 import { badRequest, requireCron, serverError } from "@/server/http";
 import { geocodeEvents } from "@/server/ingest/geocode";
-import { notifyReminders, notifySurges } from "@/server/notify/notify";
+import { notifyExits, notifyReminders, notifySurges } from "@/server/notify/notify";
 import { collect } from "@/server/pulse/collect";
 import { getPulse } from "@/server/pulse/surge";
+import { investigateUnlisted, trackUnlisted } from "@/server/pulse/unlisted";
 
 export const maxDuration = 60;
 
@@ -31,10 +32,18 @@ export async function GET(request: Request) {
         return null;
       }
     };
-    const alerts = await step("alerts", async () => notifySurges(db, await getPulse()));
+    const pulse = await step("pulse", () => getPulse());
+    const unlisted = pulse
+      ? await step("unlisted", async () => {
+          const tracked = await trackUnlisted(db, pulse.surges, new Date(pulse.collectedAt ?? result.ts));
+          return { tracked, ...(await investigateUnlisted(db)) };
+        })
+      : null;
+    const alerts = pulse ? await step("alerts", () => notifySurges(db, pulse)) : null;
+    const exits = pulse ? await step("exits", () => notifyExits(db, pulse)) : null;
     const reminders = await step("reminders", () => notifyReminders(db));
     const geocoded = await step("geocode", () => geocodeEvents(db, GEOCODE_BUDGET_MS));
-    return Response.json({ ...result, alerts, reminders, geocoded });
+    return Response.json({ ...result, unlisted, alerts, exits, reminders, geocoded });
   } catch (err) {
     return serverError("collect", err, "The snapshot failed; see the server logs.");
   }

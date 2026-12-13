@@ -6,6 +6,7 @@ import { KIND, kindColor } from "@/client/kinds";
 import { mapsUrl } from "@/client/maps";
 import { Chevron, PinIcon, SectionLabel } from "@/components/ui";
 import type { Surge } from "@/server/pulse/surge";
+import type { UnlistedNote } from "@/server/pulse/unlisted";
 
 export const SURGES_SHOWN = 5;
 
@@ -79,7 +80,9 @@ export function SurgeStop({ surge, first, last }: { surge: Surge; first: boolean
             {surge.place}
           </span>
           <span className="mt-0.5 block truncate text-[13px] text-muted">
-            {surge.events[0]?.name ?? surge.alerts[0]?.label ?? kind.label}
+            {surge.events[0]?.name ??
+              surge.alerts[0]?.label ??
+              (surge.unlisted ? `Not on any calendar${surge.unlisted.cause ? `: ${surge.unlisted.cause}` : ""}` : kind.label)}
           </span>
         </span>
         {surge.distanceKm != null && (
@@ -103,6 +106,7 @@ export function SurgeStop({ surge, first, last }: { surge: Surge; first: boolean
               <li key={r}>{r}</li>
             ))}
           </ul>
+          {surge.unlisted && <UnlistedNoteView note={surge.unlisted} />}
           {surge.alerts.map((a) => (
             <p key={a.header} className="rounded-xl bg-surface-2 px-3 py-2 text-[13px] text-muted">
               {a.header}
@@ -139,5 +143,33 @@ export function SurgeStop({ surge, first, last }: { surge: Surge; first: boolean
         </div>
       )}
     </li>
+  );
+}
+
+/** What the app found out about a surge nothing listed explains. */
+function UnlistedNoteView({ note }: { note: UnlistedNote }) {
+  const repeats = note.repeats > 0 ? ` It happened here at this time on ${note.repeats} earlier ${note.repeats === 1 ? "week" : "weeks"} too.` : "";
+  return (
+    <p className="rounded-xl bg-surface-2 px-3 py-2 text-[13px]">
+      <span className="font-semibold">Not on any calendar. </span>
+      {note.status === "explained" ? (
+        <>
+          Likely{" "}
+          {note.sourceUrl ? (
+            <a href={note.sourceUrl} target="_blank" rel="noreferrer" className="underline decoration-border underline-offset-4">
+              {note.cause}
+            </a>
+          ) : (
+            note.cause
+          )}
+          {note.detail ? `: ${note.detail}` : "."}
+        </>
+      ) : note.status === "unknown" ? (
+        "A web search found nothing that explains it."
+      ) : (
+        "No listing or alert explains it yet; the app is looking into it."
+      )}
+      <span className="text-muted">{repeats}</span>
+    </p>
   );
 }

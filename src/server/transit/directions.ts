@@ -53,7 +53,7 @@ export interface Departure {
 
 const stopPoint = (s: Resource): Point => ({ lat: s.attributes.latitude, lon: s.attributes.longitude });
 
-function routeName(route: Resource | undefined, id: string): string {
+export function routeName(route: Resource | undefined, id: string): string {
   if (!route) return id;
   const a = route.attributes as unknown as { type: number; short_name: string; long_name: string };
   if (a.type === 3) return `Bus ${a.short_name || id}`;

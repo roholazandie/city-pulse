@@ -15,6 +15,8 @@ import {
   type CellNow,
   type Surge,
 } from "@/server/pulse/score";
+import { annotateSurges, unlistedCalendar, type UnlistedCalendar } from "@/server/pulse/unlisted";
+import { findExits, type ExitPlan } from "@/server/transit/exits";
 import { cellCenter, distanceKm, localSlot } from "@/shared/geo";
 
 export type { Surge, SurgeKind } from "@/server/pulse/score";
@@ -51,6 +53,10 @@ export interface Pulse {
   /** When the event listings were last refreshed. */
   eventsAt: string | null;
   cells: MapCell[];
+  /** Games and shows letting out of big venues, with the quieter way home. */
+  exits: ExitPlan[];
+  /** Surges nothing listed explains, and the ones that keep coming back. */
+  unlisted: UnlistedCalendar;
   errors: string[];
 }
 
@@ -69,11 +75,12 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
     latest = await latestComplete(db);
   }
 
-  const [weather, events, [ingest], history] = await Promise.all([
+  const [weather, events, [ingest], history, unlisted] = await Promise.all([
     fetchWeather().catch((err) => (errors.push(String(err)), [])),
     upcomingEvents(db, new Date()),
     db.query<{ ts: Date | null }>("select max(ts) as ts from ingest_runs"),
     readHistory(db),
+    unlistedCalendar(db),
   ]);
 
   const pulse: Pulse = {
@@ -88,6 +95,8 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
       : events,
     eventsAt: ingest?.ts ? new Date(ingest.ts).toISOString() : null,
     cells: [],
+    exits: findExits(events, new Date()),
+    unlisted,
     errors,
   };
   if (!latest) return pulse;
@@ -145,5 +154,7 @@ export async function getPulse(here?: { lat: number; lon: number }): Promise<Pul
   }
   addAlertSurges(surges, alertRows);
   pulse.surges = finishSurges(surges, events, at, here);
+  annotateSurges(pulse.surges, unlisted.recent, at);
+  pulse.exits = findExits(events, new Date(), pulse.surges);
   return pulse;
 }

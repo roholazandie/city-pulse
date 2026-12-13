@@ -231,6 +231,37 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
     // A snapshot whose bike or vehicle feed failed has no cell rows; the app skips those.
     statements: [`alter table collections add column if not exists complete boolean not null default true`],
   },
+  {
+    id: 6,
+    name: "unlisted surges",
+    statements: [
+      // One row per stretch of time a cell surged with no listed event or alert nearby: the
+      // city's own calendar of things nobody announced. status: open (not looked into yet),
+      // explained (cause found), unknown (looked, found nothing).
+      `create table if not exists unlisted (
+         id text primary key,
+         cell text not null,
+         place text not null,
+         lat double precision not null,
+         lon double precision not null,
+         kind text not null,
+         peak real not null,
+         first_seen timestamptz not null,
+         last_seen timestamptz not null,
+         dow smallint not null,
+         slot smallint not null,
+         reasons jsonb not null,
+         status text not null default 'open',
+         cause text,
+         detail text,
+         source_url text,
+         -- 'listings' when a listed event turned out to explain it, 'web' after a web search.
+         checked_by text,
+         checked_at timestamptz
+       )`,
+      `create index if not exists unlisted_cell_idx on unlisted (cell, last_seen)`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */
