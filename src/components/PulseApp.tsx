@@ -1,13 +1,14 @@
 "use client";
 
-import { city } from "@/cities";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CACHED, canUseCache, fetchPulse } from "@/client/api";
+import { pickCityFromLocation, useCity } from "@/client/cityStore";
 import { ago } from "@/client/format";
 import type { Here } from "@/client/types";
 import { useTab } from "@/client/useTab";
 import Alerts from "@/components/Alerts";
+import { CityPicker } from "@/components/CityPicker";
 import { LogoMark } from "@/components/Logo";
 import { TabBar } from "@/components/TabBar";
 import { EventsView } from "@/components/events/EventsView";
@@ -15,7 +16,7 @@ import { ExitsView } from "@/components/now/ExitsView";
 import { StatusLine } from "@/components/now/StatusLine";
 import { SurgesView } from "@/components/now/SurgesView";
 import { UnlistedView } from "@/components/now/UnlistedView";
-import { IconButton, Loading } from "@/components/ui";
+import { Chevron, IconButton, Loading } from "@/components/ui";
 import type { Pulse } from "@/server/pulse/surge";
 
 export const PulseMap = dynamic(() => import("@/components/map/PulseMap"), {
@@ -25,7 +26,15 @@ export const PulseMap = dynamic(() => import("@/components/map/PulseMap"), {
 
 export const REFRESH_MS = 3 * 60_000;
 
+/** The app for the chosen city; switching cities starts it fresh, so nothing carries over. */
 export default function PulseApp() {
+  const city = useCity();
+  return <CityPulse key={city.id} />;
+}
+
+function CityPulse() {
+  const city = useCity();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pulse, setPulse] = useState<Pulse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -68,7 +77,11 @@ export default function PulseApp() {
   useEffect(() => {
     if (!navigator.geolocation) return;
     const id = navigator.geolocation.watchPosition(
-      (p) => setHere({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      (p) => {
+        const loc = { lat: p.coords.latitude, lon: p.coords.longitude };
+        setHere(loc);
+        pickCityFromLocation(loc);
+      },
       () => {},
       { enableHighAccuracy: false, maximumAge: 5 * 60_000 },
     );
@@ -94,11 +107,22 @@ export default function PulseApp() {
     <>
       <header className="sticky top-0 z-[1000] border-b border-border/70 bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-2.5">
-          <LogoMark size={46} />
-          <div className="min-w-0 flex-1 leading-none">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-accent">{city.name}</div>
-            <div className="mt-0.5 font-display text-[27px] font-bold tracking-tight [font-stretch:80%]">Pulse</div>
-          </div>
+          {/* Tap the mark or the city's name to switch cities. */}
+          <button
+            onClick={() => setPickerOpen(!pickerOpen)}
+            aria-expanded={pickerOpen}
+            aria-label={`${city.name}. Switch city`}
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          >
+            <LogoMark size={46} cityId={city.id} />
+            <span className="min-w-0 leading-none">
+              <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.24em] text-accent">
+                <span className="truncate">{city.name}</span>
+                <Chevron open={pickerOpen} />
+              </span>
+              <span className="mt-0.5 block font-display text-[27px] font-bold tracking-tight [font-stretch:80%]">Pulse</span>
+            </span>
+          </button>
           <IconButton label="Alerts" active={alertsOpen} onClick={() => setAlertsOpen(!alertsOpen)}>
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
@@ -111,6 +135,7 @@ export default function PulseApp() {
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3">
+        {pickerOpen && <CityPicker onClose={() => setPickerOpen(false)} />}
         <Alerts here={here} open={alertsOpen} />
         {pulse && <StatusLine pulse={pulse} here={here} />}
 
@@ -118,7 +143,7 @@ export default function PulseApp() {
           <p className="mb-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">
             {pulse
               ? `Offline or the server didn't answer, so this is the last saved view (${ago(pulse.collectedAt)}). Tap refresh to try again.`
-              : `Couldn't load ${city.appName}: ${error}. Check your connection and tap refresh.`}
+              : `Couldn't load ${city.name}: ${error}. Check your connection and tap refresh.`}
           </p>
         )}
         {!pulse && !error && <Loading label={`Taking ${city.name}'s pulse…`} />}

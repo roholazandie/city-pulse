@@ -1,8 +1,8 @@
 import { getDb } from "@/server/db/client";
-import { badRequest, isDevice, readJson, serverError } from "@/server/http";
+import { badRequest, forCity, isDevice, readJson, serverError } from "@/server/http";
 
 /** GET /api/saved?device=… → the ids of events starred on this device. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const device = new URL(request.url).searchParams.get("device");
   if (!isDevice(device)) return badRequest("invalid device");
   try {
@@ -22,7 +22,7 @@ async function parse(request: Request) {
     : null;
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const b = await parse(request);
   if (!b) return badRequest("device and eventId required");
   try {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function handleDelete(request: Request) {
   const b = await parse(request);
   if (!b) return badRequest("device and eventId required");
   try {
@@ -48,3 +48,7 @@ export async function DELETE(request: Request) {
     return serverError("saved", err);
   }
 }
+
+export const GET = forCity(handleGet);
+export const POST = forCity(handlePost);
+export const DELETE = forCity(handleDelete);

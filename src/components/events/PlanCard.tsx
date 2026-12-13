@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { fetchPlan } from "@/client/api";
+import { useCity } from "@/client/cityStore";
 import { setPlan, showPlanOnMap, usePlan } from "@/client/planStore";
 import { useTab } from "@/client/useTab";
 import { time } from "@/client/format";
@@ -15,6 +16,7 @@ export type MoodId = keyof typeof MOOD_LABEL;
 
 /** One tap: Claude strings two or three of the day's evening events into a night out. */
 export function PlanCard({ date, label, ...actions }: { date: string; label: string } & RowActions) {
+  const city = useCity();
   const [, setTab] = useTab();
   const [mood, setMood] = useState<MoodId | null>(null);
   // The plan itself lives in the shared store, so this card and the map always agree.
@@ -46,7 +48,7 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
             <p className="mt-0.5 text-[13px] text-white/70">Two or three of the best events, in an order that works.</p>
           </div>
           <span className="shrink-0">
-            <LogoMark size={30} tile={false} />
+            <LogoMark size={30} tile={false} cityId={city.id} />
           </span>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px]">

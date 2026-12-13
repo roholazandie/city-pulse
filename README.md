@@ -1,8 +1,10 @@
-# Boston Pulse
+# City Pulse
 
-A personal surge detector for Boston. Every 10 minutes it saves a snapshot of the city (Bluebikes dock levels, MBTA vehicle crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
+A personal surge detector for your cities, currently Boston and New York. Tap the logo to switch cities. Every 10 minutes it saves a snapshot of each city (bike-share dock levels, transit crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
 
 ## How it works
+
+(Boston's signals shown; each city's sources are listed under [Cities](#cities).)
 
 | Signal | Source | What it tells you |
 |---|---|---|
@@ -67,19 +69,21 @@ src/
 
 ## Cities
 
-| City | Deployment | Transit | Bike share | Notes |
+One app at https://my-city-pulse.vercel.app serves every city. The city on screen is picked by tapping the logo (remembered on the device; the first time, it's the city you're in), and links can name one (`/?city=nyc`). Every API call carries `?city=`; on the server, `withCity` runs the request as that city, so its database, time zone, feeds and transit are used. Each city has its own Postgres database on the same server (Boston: the one in `DATABASE_URL`; New York: `pulse_nyc`, created on first use).
+
+| City | Id | Transit | Bike share | Notes |
 |---|---|---|---|---|
-| Boston (`boston`) | boston-pulse.vercel.app | MBTA v3 API: vehicles with crowding, alerts with causes, schedules | Bluebikes | |
-| New York (`nyc`) | nyc-pulse-six.vercel.app | MTA GTFS-realtime subway feeds (no key), alerts JSON, optional Bus Time (`MTA_BUSTIME_KEY`) for bus crowding | Citi Bike | Subway trains report no crowding, so without Bus Time surges come from bikes and alerts. Departures for "Getting out" appear about an hour ahead (live feeds only). Bus-only event alerts have no location yet. |
+| Boston | `boston` | MBTA v3 API: vehicles with crowding, alerts with causes, schedules | Bluebikes | |
+| New York | `nyc` | MTA GTFS-realtime subway feeds (no key), alerts JSON, optional Bus Time (`MTA_BUSTIME_KEY`) for bus crowding | Citi Bike | Subway trains report no crowding, so without Bus Time surges come from bikes and alerts. Departures for "Getting out" appear about an hour ahead (live feeds only). Bus-only event alerts have no location yet. |
 
 ## Adding a city
 
-Each deployment serves one city, chosen at build time with `NEXT_PUBLIC_CITY` (default
-`boston`), with its own database. To add one, say Chicago:
+To add one, say Chicago:
 
-1. Copy `src/cities/boston/` to `src/cities/chicago/` and fill in `city.ts`: time zone, center
+1. Copy `src/cities/nyc/` to `src/cities/chicago/` and fill in `city.ts`: time zone, center
    and bounding box, neighborhoods, the NWS forecast grid (from
-   `api.weather.gov/points/<lat>,<lon>`), the bike share's GBFS URL, and the agency's name.
+   `api.weather.gov/points/<lat>,<lon>`), the bike share's GBFS URL, the agency's name, and
+   its own `database` (e.g. `pulse_chicago`).
 2. `sources.ts`: the city's listing sites. Any web page works (the model reads it); Localist
    and Bibliocommons calendars have structured readers.
 3. Optionally a `theme` and `Logo.tsx` (otherwise the neutral default).
@@ -89,8 +93,8 @@ Each deployment serves one city, chosen at build time with `NEXT_PUBLIC_CITY` (d
    GTFS adapter would serve many cities.
 6. List the city in `src/cities/index.ts` and `src/cities/server.ts` (and in
    `src/cities/cities.test.ts`, which checks its settings hang together).
-7. Deploy a new Vercel project with `NEXT_PUBLIC_CITY=chicago` and a fresh database. Surge
-   baselines take about two weeks to mature.
+7. Add it to the `matrix` in the three scheduled workflows. Deploy; its database is created
+   on the first request. Surge baselines take about two weeks to mature.
 
 Look: a city's `theme` in `city.ts` sets its colors (written into the page as CSS
 variables), and a mark in `src/cities/<id>/Logo.tsx` listed in `src/components/Logo.tsx`
@@ -133,7 +137,7 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
 2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET` (for NYC: `NYC_COLLECT_URL` and `NYC_CRON_SECRET`; each city's jobs run in a matrix and skip a city whose URL isn't set). `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. Each workflow runs once per city (`?city=` in a matrix). `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
 ## Taste

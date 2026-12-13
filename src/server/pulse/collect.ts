@@ -102,8 +102,8 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
 async function snapshot(db: Db, now: Date): Promise<CollectResult> {
   const [stations, vehicles, alerts, traffic] = await Promise.allSettled([
     fetchStations(),
-    cityServer.transit.fetchVehicles(),
-    cityServer.transit.fetchAlerts(),
+    cityServer().transit.fetchVehicles(),
+    cityServer().transit.fetchAlerts(),
     fetchTraffic(),
   ]);
   const feeds = { bikes: stations, vehicles, alerts, traffic } as const;
@@ -230,7 +230,7 @@ async function saveEventAlerts(db: Db, now: Date, alerts: Alert[], errors: strin
   const eventAlerts = alerts.filter((a) => EVENT_CAUSES.has(a.cause));
   if (!eventAlerts.length) return 0;
   const known = new Set((await db.query<{ id: string }>("select id from alerts where lat is not null")).map((r) => r.id));
-  const coords = await cityServer.transit.fetchStopCoords([
+  const coords = await cityServer().transit.fetchStopCoords([
     ...new Set(eventAlerts.filter((a) => !known.has(a.id)).flatMap((a) => a.stops)),
   ]).catch((err) => {
     errors.push(String(err));

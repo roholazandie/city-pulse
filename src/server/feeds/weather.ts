@@ -1,5 +1,5 @@
 import "server-only";
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 
 export interface Weather {
   name: string;
@@ -9,12 +9,15 @@ export interface Weather {
   detail: string;
 }
 
-let cached: { at: number; value: Weather[] } | undefined;
+// Forecasts change slowly; cached per city for 30 minutes.
+const cache = new Map<string, { at: number; value: Weather[] }>();
 
 export async function fetchWeather(): Promise<Weather[]> {
+  const grid = currentCity().weatherGrid;
+  const cached = cache.get(grid);
   if (cached && Date.now() - cached.at < 30 * 60_000) return cached.value;
-  const res = await fetch(`https://api.weather.gov/gridpoints/${city.weatherGrid}/forecast`, {
-    headers: { "user-agent": `${city.id}-pulse (personal project)`, accept: "application/geo+json" },
+  const res = await fetch(`https://api.weather.gov/gridpoints/${grid}/forecast`, {
+    headers: { "user-agent": "city-pulse (personal project)", accept: "application/geo+json" },
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
   });
@@ -29,6 +32,6 @@ export async function fetchWeather(): Promise<Weather[]> {
       detail: p.detailedForecast,
     }),
   );
-  cached = { at: Date.now(), value };
+  cache.set(grid, { at: Date.now(), value });
   return value;
 }

@@ -1,5 +1,6 @@
 import "server-only";
-import { city } from "@/cities";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { CITIES, currentCity, DEFAULT_CITY, isCityId, setCityResolver, type City } from "@/cities";
 import { bostonServer } from "@/cities/boston/server";
 import { nycServer } from "@/cities/nyc/server";
 import type { Page } from "@/server/ingest/sources";
@@ -16,5 +17,25 @@ export interface CityServer {
 
 const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer };
 
-export const cityServer: CityServer = SERVERS[city.id];
-if (!cityServer) throw new Error(`No server settings for city "${city.id}"; add it to src/cities/server.ts`);
+for (const id of Object.keys(CITIES)) {
+  if (!SERVERS[id]) throw new Error(`No server settings for city "${id}"; add it to src/cities/server.ts`);
+}
+
+// Each request runs inside its city; code anywhere below reads it with currentCity().
+const requestCity = new AsyncLocalStorage<City>();
+setCityResolver(() => requestCity.getStore() ?? CITIES[DEFAULT_CITY]);
+
+/** Runs `fn` as the given city: its database, time zone, feeds and transit. */
+export function withCity<T>(id: string, fn: () => T): T {
+  if (!isCityId(id)) throw new Error(`Unknown city "${id}"`);
+  return requestCity.run(CITIES[id], fn);
+}
+
+/** The city of a request: `?city=` (default Boston), or null when it names an unknown city. */
+export function cityOf(request: Request): string | null {
+  const id = new URL(request.url).searchParams.get("city") ?? DEFAULT_CITY;
+  return isCityId(id) ? id : null;
+}
+
+/** The server-only settings of the current city. */
+export const cityServer = (): CityServer => SERVERS[currentCity().id];

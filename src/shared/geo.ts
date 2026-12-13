@@ -1,5 +1,5 @@
-import { city } from "@/cities";
-import { TZ } from "./time";
+import { currentCity } from "@/cities";
+import { tz } from "./time";
 
 // ~670m x ~660m cells at Boston's latitude (narrower further north, wider further south).
 const LAT_STEP = 0.006;
@@ -38,9 +38,10 @@ export function walkMinutes(a: { lat: number; lon: number }, b: { lat: number; l
 }
 
 export function placeName(p: { lat: number; lon: number }): string {
-  let best = city.places[0][0];
+  const { places } = currentCity();
+  let best = places[0][0];
   let bestD = Infinity;
-  for (const [name, lat, lon] of city.places) {
+  for (const [name, lat, lon] of places) {
     const d = distanceKm(p, { lat, lon });
     if (d < bestD) [best, bestD] = [name, d];
   }
@@ -50,7 +51,7 @@ export function placeName(p: { lat: number; lon: number }): string {
 /** Half-hour slot of the day (0-47) and weekday (0=Sun) in the city's time. */
 export function localSlot(date: Date): { slot: number; dow: number; weekend: boolean } {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: TZ,
+    timeZone: tz(),
     hour: "numeric",
     minute: "numeric",
     weekday: "short",
@@ -64,5 +65,5 @@ export function localSlot(date: Date): { slot: number; dow: number; weekend: boo
 
 /** YYYY-MM-DD in the city's time. */
 export function localDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz(), year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }

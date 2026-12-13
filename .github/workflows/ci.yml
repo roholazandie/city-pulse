@@ -20,7 +20,3 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      # Each city is its own build (NEXT_PUBLIC_CITY is baked into the browser bundle).
-      - run: npm run build
-        env:
-          NEXT_PUBLIC_CITY: nyc

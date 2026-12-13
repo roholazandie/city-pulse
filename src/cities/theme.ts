@@ -1,4 +1,4 @@
-import { city } from "@/cities";
+import { CITY_LIST, DEFAULT_CITY, type City } from "@/cities";
 import type { Palette, Theme } from "@/cities/types";
 
 /** A neutral slate palette for a city that hasn't been given its own look yet. */
@@ -38,7 +38,7 @@ export const DEFAULT_THEME: Theme = {
   },
 };
 
-export const theme: Theme = city.theme ?? DEFAULT_THEME;
+export const themeOf = (c: City): Theme => c.theme ?? DEFAULT_THEME;
 
 /** surface2 → --surface-2, kindArrivals → --kind-arrivals, accentInk → --accent-ink. */
 export const cssVar = (key: string) => `--${key.replace(/[A-Z0-9]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -48,10 +48,20 @@ const declarations = (p: Palette) =>
     .map(([k, v]) => `${cssVar(k)}:${v};`)
     .join("");
 
-/** The theme as CSS variables: light by default, dark when the device prefers it. */
-export function themeCss(t: Theme = theme): string {
+/** One theme as CSS variables under `selector`: light by default, dark when the device prefers it. */
+export function themeCss(t: Theme, selector = ":root"): string {
   return (
-    `:root{${declarations(t.light)}--brand:${t.brand};}` +
-    `@media (prefers-color-scheme: dark){:root{${declarations(t.dark)}--brand:${t.brand};color-scheme:dark;}}`
+    `${selector}{${declarations(t.light)}--brand:${t.brand};}` +
+    `@media (prefers-color-scheme: dark){${selector}{${declarations(t.dark)}--brand:${t.brand};color-scheme:dark;}}`
   );
+}
+
+/**
+ * Every city's colors: the default city on :root, each city under html[data-city="<id>"]. The
+ * page sets data-city before first paint (see CITY_BOOT in the layout), so switching cities
+ * recolors the app with no flash.
+ */
+export function allThemesCss(): string {
+  const base = CITY_LIST.find((c) => c.id === DEFAULT_CITY)!;
+  return [themeCss(themeOf(base)), ...CITY_LIST.map((c) => themeCss(themeOf(c), `html[data-city="${c.id}"]`))].join("");
 }

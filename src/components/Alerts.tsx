@@ -1,8 +1,9 @@
 "use client";
 
-import { city } from "@/cities";
 import { useEffect, useState } from "react";
+import { APP } from "@/cities";
 import { getJson, postJson } from "@/client/api";
+import { useCity } from "@/client/cityStore";
 import { deviceId } from "@/client/device";
 
 type Here = { lat: number; lon: number } | null;
@@ -10,7 +11,8 @@ type Prefs = { digest: boolean; surges: boolean };
 type Status =
   | { kind: "checking" }
   | { kind: "unsupported"; reason: string }
-  | { kind: "off" }
+  /** Off for this city; `sub` is the browser's subscription when another city already uses it. */
+  | { kind: "off"; sub?: PushSubscription }
   | { kind: "on"; sub: PushSubscription; prefs: Prefs };
 
 function base64UrlToBytes(b64: string): Uint8Array<ArrayBuffer> {
@@ -23,6 +25,11 @@ function base64UrlToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 function save(sub: PushSubscription, extra: Partial<Prefs> & { lat?: number; lon?: number }): Promise<Prefs> {
   return postJson<Prefs>("/api/push", { subscription: sub.toJSON(), device: deviceId(), ...extra });
+}
+
+/** Updates this city's copy only if alerts are already on here; null when they aren't. */
+function refresh(sub: PushSubscription, extra: { lat?: number; lon?: number } = {}): Promise<Prefs | null> {
+  return postJson<Prefs | null>("/api/push", { subscription: sub.toJSON(), device: deviceId(), onlyIfKnown: true, ...extra });
 }
 
 async function detect(): Promise<Status> {
@@ -40,11 +47,16 @@ async function detect(): Promise<Status> {
   const reg = await navigator.serviceWorker.register("/sw.js");
   const sub = await reg.pushManager.getSubscription();
   if (!sub || Notification.permission !== "granted") return { kind: "off" };
-  return { kind: "on", sub, prefs: await save(sub, {}) };
+  const prefs = await refresh(sub);
+  return prefs ? { kind: "on", sub, prefs } : { kind: "off", sub };
 }
 
-/** Alert settings. Stays mounted while hidden so the saved location keeps updating. */
+/**
+ * Alert settings for the city on screen. Stays mounted while hidden so the saved location
+ * keeps updating. Remounted per city (keyed by the parent), since alerts are per city.
+ */
 export default function Alerts({ here, open }: { here: Here; open: boolean }) {
+  const city = useCity();
   const [status, setStatus] = useState<Status>({ kind: "checking" });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -58,7 +70,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
   const lat = here?.lat.toFixed(2);
   const lon = here?.lon.toFixed(2);
   useEffect(() => {
-    if (sub && lat && lon) save(sub, { lat: Number(lat), lon: Number(lon) }).catch(() => {});
+    if (sub && lat && lon) refresh(sub, { lat: Number(lat), lon: Number(lon) }).catch(() => {});
   }, [sub, lat, lon]);
 
   const run = async (fn: () => Promise<void>) => {
@@ -76,15 +88,18 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
   const enable = () =>
     run(async () => {
       if ((await Notification.requestPermission()) !== "granted") {
-        setNote(`Notifications are blocked. Allow them for ${city.appName} in Settings → Notifications.`);
+        setNote(`Notifications are blocked. Allow them for ${APP.name} in Settings → Notifications.`);
         return;
       }
-      const { publicKey } = await getJson<{ publicKey: string }>("/api/push");
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: base64UrlToBytes(publicKey),
-      });
+      // One browser subscription serves every city; reuse it if another city made it.
+      const existing = status.kind === "off" ? status.sub : undefined;
+      const sub =
+        existing ??
+        (await (async () => {
+          const { publicKey } = await getJson<{ publicKey: string }>("/api/push");
+          const reg = await navigator.serviceWorker.ready;
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
+        })());
       const prefs = await save(sub, here ?? {});
       setStatus({ kind: "on", sub, prefs });
       await postJson("/api/push/test", { endpoint: sub.endpoint }).catch(() => {});
@@ -92,9 +107,9 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
 
   const disable = (sub: PushSubscription) =>
     run(async () => {
+      // Off for this city only; the browser subscription stays for other cities.
       await postJson("/api/push", { endpoint: sub.endpoint }, "DELETE");
-      await sub.unsubscribe();
-      setStatus({ kind: "off" });
+      setStatus({ kind: "off", sub });
     });
 
   const toggle = (sub: PushSubscription, key: keyof Prefs, value: boolean) =>
@@ -112,7 +127,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
   if (!open) return null;
   return (
     <section className="mb-3 rounded-2xl bg-surface p-4 text-sm">
-      <h2 className="font-display text-[17px] font-semibold [font-stretch:92%]">Alerts</h2>
+      <h2 className="font-display text-[17px] font-semibold [font-stretch:92%]">Alerts for {city.name}</h2>
       {status.kind === "checking" && <p className="mt-1 text-muted">Checking…</p>}
       {status.kind === "unsupported" && <p className="mt-1 text-muted">{status.reason}</p>}
       {status.kind === "off" && (

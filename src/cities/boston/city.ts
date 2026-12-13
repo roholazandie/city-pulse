@@ -3,7 +3,6 @@ import type { City } from "@/cities/types";
 export const boston: City = {
   id: "boston",
   name: "Boston",
-  appName: "Boston Pulse",
   stateCode: "MA",
   state: "Massachusetts",
   tz: "America/New_York",
@@ -12,7 +11,6 @@ export const boston: City = {
   region: "Greater Boston (Boston, Cambridge, Somerville, Brookline and nearby towns)",
   neighborhoodExamples: "Back Bay, Cambridge",
   towns: ["boston", "cambridge", "somerville"],
-  siteUrl: "https://boston-pulse.vercel.app",
   weatherGrid: "BOX/71,90",
   bikeShare: { name: "Bluebikes", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bos/en" },
   transit: { agency: "MBTA", nickname: "the T" },

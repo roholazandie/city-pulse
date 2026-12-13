@@ -1,12 +1,12 @@
 "use client";
 
-import { city } from "@/cities";
 import { useEffect, useState } from "react";
 import { getJson } from "@/client/api";
 import { time } from "@/client/format";
 import { mapsUrl } from "@/client/maps";
 import { Chevron, SectionLabel } from "@/components/ui";
 import type { ExitDetail, ExitPlan } from "@/server/transit/exits";
+import { useCity } from "@/client/cityStore";
 
 /** Big games and shows letting out today: when the station jams, and the quieter way home. */
 export function ExitsView({ exits, asOf }: { exits: ExitPlan[]; asOf: string }) {
@@ -55,6 +55,7 @@ function ExitCard({ exit: x, now }: { exit: ExitPlan; now: number }) {
 }
 
 function ExitMore({ exit: x }: { exit: ExitPlan }) {
+  const city = useCity();
   const [result, setResult] = useState<{ ok: ExitDetail } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;

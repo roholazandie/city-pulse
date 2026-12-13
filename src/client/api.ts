@@ -1,3 +1,4 @@
+import { cityUrl } from "@/client/cityStore";
 import { deviceId } from "@/client/device";
 import type { Here } from "@/client/types";
 import type { MoodId } from "@/components/events/PlanCard";
@@ -7,11 +8,12 @@ import type { Pulse } from "@/server/pulse/surge";
 import type { Directions } from "@/server/transit/types";
 
 /**
- * Fetches JSON from the app's API. Errors carry the server's message when it sent one, and a
+ * Fetches JSON from the app's API, for the current city. Errors carry the server's message when it sent one, and a
  * plain description when it didn't (e.g. an HTML timeout page from the host).
  */
 export async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: "no-store", ...init });
+  // Every app API call is for the city on screen.
+  const res = await fetch(cityUrl(url), { cache: "no-store", ...init });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error ?? `The server didn't answer properly (${res.status}).`);
   if (body == null) throw new Error("The server sent an unreadable answer.");

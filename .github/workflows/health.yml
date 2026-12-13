@@ -10,17 +10,11 @@ jobs:
   health:
     strategy:
       fail-fast: false
-      # One deployment per city. A city whose URL secret isn't set yet is skipped.
+      # One app serves every city; each runs as its own job (?city=).
       matrix:
-        include:
-          - { city: boston, url: COLLECT_URL, secret: CRON_SECRET }
-          - { city: nyc, url: NYC_COLLECT_URL, secret: NYC_CRON_SECRET }
+        city: [boston, nyc]
     runs-on: ubuntu-latest
-    env:
-      URL: ${{ secrets[matrix.url] }}
-      TOKEN: ${{ secrets[matrix.secret] }}
     timeout-minutes: 3
     steps:
-      - if: env.URL != ''
-        run: |
-          curl -fsS --max-time 60 -H "Authorization: Bearer $TOKEN" "$URL/api/health"
+      - run: |
+          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/health?city=${{ matrix.city }}"

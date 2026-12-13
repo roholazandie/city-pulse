@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { getDb, insertMany, type Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { localDate } from "@/shared/geo";
-import { addDays, cityDateTime, cityTime, longDay, TZ } from "@/shared/time";
+import { addDays, cityDateTime, cityTime, longDay, tz } from "@/shared/time";
 import { fetchWeather } from "@/server/feeds/weather";
 import { tasteSummary } from "@/server/events/taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "@/server/ingest/geocode";
@@ -369,8 +369,8 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
         `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
        from events
        where merged_into is null
-         and start_at >= ($1::date)::timestamp at time zone '${TZ}'
-         and start_at < ($1::date + 1)::timestamp at time zone '${TZ}'
+         and start_at >= ($1::date)::timestamp at time zone '${tz()}'
+         and start_at < ($1::date + 1)::timestamp at time zone '${tz()}'
          and (all_day or start_at > $2)
        order by interest desc nulls last limit 250`,
         [date, now],
@@ -407,8 +407,8 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
     await db.query(
       `update events set pick_rank = null, pick_why = null
        where pick_rank is not null
-         and start_at >= ($1::date)::timestamp at time zone '${TZ}'
-         and start_at < ($1::date + 1)::timestamp at time zone '${TZ}'`,
+         and start_at >= ($1::date)::timestamp at time zone '${tz()}'
+         and start_at < ($1::date + 1)::timestamp at time zone '${tz()}'`,
       [dates[i]],
     );
     const byId = new Map(rows.map((r) => [r.id, r]));

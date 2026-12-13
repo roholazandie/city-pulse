@@ -1,16 +1,18 @@
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 
 /** City-local formatting shared by the server, notifications and the app. */
-export const TZ = city.tz;
+
+/** The current city's time zone. */
+export const tz = () => currentCity().tz;
 
 /** "7:30 PM" */
 export function cityTime(when: string | Date): string {
-  return new Date(when).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+  return new Date(when).toLocaleTimeString("en-US", { timeZone: tz(), hour: "numeric", minute: "2-digit" });
 }
 
 /** "Saturday, December 12, 2026 at 2:38 PM" */
 export function cityDateTime(when: string | Date): string {
-  return new Date(when).toLocaleString("en-US", { timeZone: TZ, dateStyle: "full", timeStyle: "short" });
+  return new Date(when).toLocaleString("en-US", { timeZone: tz(), dateStyle: "full", timeStyle: "short" });
 }
 
 /** "Sunday, December 13" for a YYYY-MM-DD date. */
@@ -37,5 +39,5 @@ export function isIsoDate(value: unknown): value is string {
 
 /** Hour of the day (0-23) in the city. */
 export function cityHour(when: Date): number {
-  return Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(when));
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: tz(), hour: "numeric", hourCycle: "h23" }).format(when));
 }

@@ -3,7 +3,6 @@ import type { City } from "@/cities/types";
 export const nyc: City = {
   id: "nyc",
   name: "New York City",
-  appName: "NYC Pulse",
   stateCode: "NY",
   state: "New York",
   tz: "America/New_York",
@@ -13,10 +12,10 @@ export const nyc: City = {
   region: "New York City (Manhattan, Brooklyn, Queens, the Bronx, Staten Island) and the Jersey City/Hoboken waterfront",
   neighborhoodExamples: "Williamsburg, Upper West Side",
   towns: ["new york", "new york city", "nyc", "manhattan", "brooklyn", "queens", "bronx", "the bronx", "staten island", "jersey city", "hoboken"],
-  siteUrl: "https://nyc-pulse-six.vercel.app",
   weatherGrid: "OKX/34,44",
   bikeShare: { name: "Citi Bike", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bkn/en" },
   transit: { agency: "MTA", nickname: "the subway" },
+  database: "pulse_nyc",
   // Subway signage black and white, the A/C/E blue as the accent, and line colors for surge
   // kinds (B/D/F/M orange, 1/2/3 red, 7 purple, A/C/E blue, shuttle gray).
   theme: {

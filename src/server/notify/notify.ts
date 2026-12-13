@@ -1,5 +1,5 @@
 import "server-only";
-import { city } from "@/cities";
+import { cityPath, currentCity } from "@/cities";
 import type { Db } from "@/server/db/client";
 import { eventsOn } from "@/server/events/store";
 import { sendOnce, subscribers, subscriptionKey, type Subscriber } from "@/server/notify/push";
@@ -62,7 +62,7 @@ export async function notifySurges(db: Db, pulse: Pulse, now = new Date()): Prom
       const ok = await sendOnce(db, `surge:${s.id}:${today}:${subKey(sub)}`, sub, {
         title: `${KIND_TITLE[s.kind]}: ${s.place}`,
         body: `${s.reasons[0]}${extra}`,
-        url: "/",
+        url: cityPath(),
         tag: `surge:${s.id}`,
       });
       if (ok) {
@@ -98,7 +98,7 @@ export async function notifyExits(db: Db, pulse: Pulse, now = new Date()): Promi
       const ok = await sendOnce(db, `exit:${x.eventId}:${subKey(sub)}`, sub, {
         title: `Leaving ${x.venue}?`,
         body: `${x.main.name} stays packed until about ${cityTime(x.clearsAt)}. ${alt.name} (${alt.lines}) is a ${alt.walkMin} min walk.`,
-        url: "/",
+        url: cityPath(),
         tag: `exit:${x.eventId}`,
       });
       if (ok) sent++;
@@ -117,9 +117,9 @@ export async function notifyDigest(db: Db, now = new Date()): Promise<number> {
   let sent = 0;
   for (const sub of (await subscribers(db)).filter((s) => s.digest)) {
     const ok = await sendOnce(db, `digest:${today}:${subKey(sub)}`, sub, {
-      title: `Today in ${city.name}`,
+      title: `Today in ${currentCity().name}`,
       body,
-      url: "/#events",
+      url: cityPath("#events"),
       tag: "digest",
     });
     if (ok) sent++;
@@ -142,7 +142,7 @@ export async function notifyReminders(db: Db): Promise<number> {
     const ok = await sendOnce(db, `remind:${r.event_id}:${subKey(r)}`, r, {
       title: `Starts at ${cityTime(r.start_at)}`,
       body: r.venue ? `${r.title} · ${r.venue}` : r.title,
-      url: "/#events",
+      url: cityPath("#events"),
       tag: `remind:${r.event_id}`,
     });
     if (ok) sent++;

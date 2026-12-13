@@ -1,6 +1,6 @@
 // Service worker: makes the app open instantly (and offline) from cache, and shows push notifications.
 
-const CACHE = "boston-pulse-v1";
+const CACHE = "city-pulse-v1";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -17,9 +17,11 @@ self.addEventListener("activate", (event) => {
  * Cache key for live data. Location changes every few meters, so it's left out: a cached
  * answer from a block away is still a fine first paint before fresh data arrives.
  */
+// Saved copies are per city, so switching cities offline shows that city's last view.
 function dataKey(url) {
-  if (url.pathname === "/api/pulse") return "/api/pulse";
-  if (url.pathname === "/api/events") return `/api/events?date=${url.searchParams.get("date") ?? ""}`;
+  const city = url.searchParams.get("city") ?? "boston";
+  if (url.pathname === "/api/pulse") return `/api/pulse?city=${city}`;
+  if (url.pathname === "/api/events") return `/api/events?city=${city}&date=${url.searchParams.get("date") ?? ""}`;
   return null;
 }
 
@@ -80,7 +82,7 @@ self.addEventListener("push", (event) => {
     data = { body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "Boston Pulse", {
+    self.registration.showNotification(data.title || "City Pulse", {
       body: data.body || "",
       tag: data.tag,
       icon: "/icons/192.png",

@@ -1,5 +1,5 @@
 /**
- * The Boston Pulse mark: a heartbeat whose main spike is a Zakim Bridge tower,
+ * Boston's mark: a heartbeat whose main spike is a Zakim Bridge tower,
  * with its cable stays fanning down to the deck and a gold tip for the State House dome.
  * Plain SVG so it renders in the app and in the generated PNG icons alike.
  */

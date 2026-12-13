@@ -1,5 +1,5 @@
 import "server-only";
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -36,12 +36,12 @@ export const CATEGORIES = [
 
 const ExtractedEvent = z.object({
   title: z.string(),
-  start: z.string().describe(`ISO 8601 with ${city.tz} offset, e.g. 2026-12-12T19:30:00-05:00`),
+  start: z.string().describe("ISO 8601 with the local UTC offset, e.g. 2026-12-12T19:30:00-05:00"),
   end: z.string().nullable(),
   all_day: z.boolean(),
   venue: z.string().nullable(),
   address: z.string().nullable(),
-  neighborhood: z.string().nullable().describe(`${city.name} neighborhood or nearby city, e.g. ${city.neighborhoodExamples}`),
+  neighborhood: z.string().nullable().describe("Neighborhood or nearby town, as locals name it"),
   url: z.string().nullable().describe("The event's own link: a link id like L12 from the listing, or a full URL from a record"),
   price: z.enum(["free", "paid", "unknown"]),
   category: z.enum(CATEGORIES),
@@ -52,12 +52,12 @@ export type ExtractedEvent = z.infer<typeof ExtractedEvent>;
 
 const Extraction = z.object({ events: z.array(ExtractedEvent) });
 
-const EXTRACT_SYSTEM = `You turn scraped event listings into structured records for a personal "what's happening in ${city.name}" app.
+const EXTRACT_SYSTEM = () => `You turn scraped event listings into structured records for a personal "what's happening in ${currentCity().name}" app.
 
 The input is text from one listing page (or structured records from one). Page layouts change over time, so rely on meaning, not position.
 
-Return every distinct event that takes place, or is ongoing, on one of the requested dates in ${city.region}. Rules:
-- Times are ${city.tz}; always include the UTC offset. For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
+Return every distinct event that takes place, or is ongoing, on one of the requested dates in ${currentCity().region}. Rules:
+- Times are ${currentCity().tz}; always include the UTC offset. Neighborhoods are named as locals do (e.g. ${currentCity().neighborhoodExamples}). For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
 - Skip navigation, ads, sponsored roundups and listicle articles ("20 festive bars to visit"), online-only events, and anything outside the requested dates.
 - Links in page text appear as [L12]; give the id of the event's own page link (not a venue or ticket site link if the listing has its own page). Never invent URLs.
 - interest is 1-10 for a curious local adult deciding what to do today. Reserve 8+ for genuinely notable things: big-name performers, one-off or annual events, unusual experiences. Routine recurring classes, trivia nights, store sales and open-every-day attractions are 1-3: leave out anything you'd score below 4.
@@ -73,21 +73,21 @@ const Curation = z.object({
 });
 export type Curation = z.infer<typeof Curation>;
 
-const CURATE_SYSTEM = `You are the editor of a personal ${city.name} events feed. You get one day's events gathered from several listing sites, each with an id, start time, venue, category, price, how many independent sources list it, and a first-pass interest score.
+const CURATE_SYSTEM = () => `You are the editor of a personal ${currentCity().name} events feed. You get one day's events gathered from several listing sites, each with an id, start time, venue, category, price, how many independent sources list it, and a first-pass interest score.
 
 1. Find duplicates: entries that describe the same real-world event (same thing, compatible time and venue) even when titles differ. Keep the most complete entry.
-2. Pick up to 5 of the day's best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip anything well outside the ${city.name} area (more than about 15 miles from downtown). Mix categories rather than picking five of one kind. When the reader's taste is given, lean toward what they liked and away from what they disliked, without picking only near-copies of past likes. Each why is one sentence for the reader saying concretely what makes it worth going; refer to the day correctly relative to "Now" ("tonight", "tomorrow", or the weekday), and don't mention scores, source counts or listing sites.`;
+2. Pick up to 5 of the day's best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip anything well outside the ${currentCity().name} area (more than about 15 miles from downtown). Mix categories rather than picking five of one kind. When the reader's taste is given, lean toward what they liked and away from what they disliked, without picking only near-copies of past likes. Each why is one sentence for the reader saying concretely what makes it worth going; refer to the day correctly relative to "Now" ("tonight", "tomorrow", or the weekday), and don't mention scores, source counts or listing sites.`;
 
 const VenueAddresses = z.object({
   venues: z.array(z.object({ id: z.number(), address: z.string().nullable() })),
 });
 
-const ADDRESS_SYSTEM = `You know the ${city.name} area well. For each venue (name and sometimes a neighborhood), give its street address as "number street, city" if you know it confidently, otherwise null. Never guess a plausible-looking address; null is better than wrong.`;
+const ADDRESS_SYSTEM = () => `You know the ${currentCity().name} area well. For each venue (name and sometimes a neighborhood), give its street address as "number street, city" if you know it confidently, otherwise null. Never guess a plausible-looking address; null is better than wrong.`;
 
 /** Street addresses for venues the map services couldn't find by name. */
 export async function suggestVenueAddresses(labels: string[], usage: Usage): Promise<(string | null)[]> {
   const user = labels.map((l, i) => `${i}: ${l}`).join("\n");
-  const out = await parse(VenueAddresses, ADDRESS_SYSTEM, user, "low", usage);
+  const out = await parse(VenueAddresses, ADDRESS_SYSTEM(), user, "low", usage);
   const byId = new Map(out.venues.map((v) => [v.id, v.address]));
   return labels.map((_, i) => byId.get(i) ?? null);
 }
@@ -107,7 +107,7 @@ const NightPlan = z.object({
 });
 export type NightPlan = z.infer<typeof NightPlan>;
 
-const PLAN_SYSTEM = `You plan an evening out in ${city.name} for one person from a list of real events. Pick 2 or 3 events that work in sequence: the times must not overlap (allow travel time between them), places should be reasonably close or easy to reach by ${city.transit.nickname}, and the night should have a natural arc. Use only ids from the list; never invent events or venues. In tips, you may suggest a kind of food or a neighborhood to eat in, but don't name specific restaurants or bars. Match the mood if one is given, and respect the reader's taste.`;
+const PLAN_SYSTEM = () => `You plan an evening out in ${currentCity().name} for one person from a list of real events. Pick 2 or 3 events that work in sequence: the times must not overlap (allow travel time between them), places should be reasonably close or easy to reach by ${currentCity().transit.nickname}, and the night should have a natural arc. Use only ids from the list; never invent events or venues. In tips, you may suggest a kind of food or a neighborhood to eat in, but don't name specific restaurants or bars. Match the mood if one is given, and respect the reader's taste.`;
 
 /** Builds a 2-3 stop evening from the candidate events. */
 export async function planNight(lines: string[], context: string, usage: Usage): Promise<NightPlan> {
@@ -115,7 +115,7 @@ export async function planNight(lines: string[], context: string, usage: Usage):
 
 Candidate events (id | start | end | title | venue | neighborhood | category | price | interest | walk from you):
 ${lines.join("\n")}`;
-  return parse(NightPlan, PLAN_SYSTEM, user, "medium", usage);
+  return parse(NightPlan, PLAN_SYSTEM(), user, "medium", usage);
 }
 
 export interface Usage {
@@ -126,7 +126,7 @@ export interface Usage {
   searches?: number;
 }
 
-const DETECTIVE_SYSTEM = `You find out why part of ${city.name} is unusually busy right now. Live sensors (bike docks, transit crowding) show a surge, and no event listing or MBTA alert explains it.
+const DETECTIVE_SYSTEM = () => `You find out why part of ${currentCity().name} is unusually busy right now. Live sensors (bike docks, transit crowding) show a surge, and no event listing or ${currentCity().transit.agency} alert explains it.
 
 Search the web for what is happening at that place and time: games, concerts, festivals, rallies or protests, street fairs, openings, graduations, conventions, emergencies, closures, or a regular weekly happening. A couple of focused searches is usually enough.
 
@@ -147,14 +147,14 @@ export async function investigateSurge(question: string, usage: Usage, maxSearch
     const res = await anthropic().messages.create({
       model: env.eventsModel(),
       max_tokens: 2000,
-      system: DETECTIVE_SYSTEM,
+      system: DETECTIVE_SYSTEM(),
       messages,
       tools: [
         {
           type: "web_search_20250305",
           name: "web_search",
           max_uses: maxSearches,
-          user_location: { type: "approximate", city: city.name, region: city.state, country: "US", timezone: city.tz },
+          user_location: { type: "approximate", city: currentCity().name, region: currentCity().state, country: "US", timezone: currentCity().tz },
         },
       ],
     });
@@ -210,7 +210,7 @@ Source: ${source} — ${url}
 <listing>
 ${content}
 </listing>`;
-  return (await parse(Extraction, EXTRACT_SYSTEM, user, "low", usage)).events;
+  return (await parse(Extraction, EXTRACT_SYSTEM(), user, "low", usage)).events;
 }
 
 export async function curateEvents(lines: string[], context: string, usage: Usage): Promise<Curation> {
@@ -218,7 +218,7 @@ export async function curateEvents(lines: string[], context: string, usage: Usag
 
 Events (id | start | title | venue | category | price | sources | interest):
 ${lines.join("\n")}`;
-  return parse(Curation, CURATE_SYSTEM, user, "medium", usage);
+  return parse(Curation, CURATE_SYSTEM(), user, "medium", usage);
 }
 
 function weekday(date: string): string {

@@ -3,11 +3,11 @@ import { mbtaGet } from "@/server/transit/mbta/api";
 import { routeName, type Doc, type Resource } from "@/server/transit/mbta/directions";
 import type { RouteDepartures, Station } from "@/server/transit/types";
 import { localDate } from "@/shared/geo";
-import { TZ } from "@/shared/time";
+import { tz } from "@/shared/time";
 
 /** The MBTA's service day runs past midnight: 12:30 AM is "24:30" on the previous date. */
 export function serviceTime(at: Date): { date: string; hhmm: string } {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz(), hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
   let hour = Number(parts.find((p) => p.type === "hour")!.value);
   const minute = parts.find((p) => p.type === "minute")!.value;
   let date = localDate(at);

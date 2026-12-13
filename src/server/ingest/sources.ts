@@ -1,12 +1,12 @@
 import "server-only";
-import { city } from "@/cities";
+import { APP, currentCity } from "@/cities";
 import { cityServer } from "@/cities/server";
 import { env } from "@/server/env";
 import { decode, htmlToText, jsonLdEvents } from "@/server/ingest/html";
 
 const LOCALIST_MAX_PAGES = 5;
 
-export const USER_AGENT = `${city.name.replace(/\s+/g, "")}Pulse/1.0 (personal event digest; +${city.siteUrl})`;
+export const USER_AGENT = `CityPulse/1.0 (personal event digest; +${APP.siteUrl})`;
 
 export interface Page {
   source: string;
@@ -20,7 +20,7 @@ export interface Page {
 }
 
 /** Listing pages to read for the city's events (each city lists its own sites). */
-export const listingPages = (dates: string[]): Page[] => cityServer.listingPages(dates);
+export const listingPages = (dates: string[]): Page[] => cityServer().listingPages(dates);
 
 async function getJson(url: string) {
   const res = await fetch(url, {
@@ -104,7 +104,7 @@ export async function readTicketmaster(): Promise<PageContent | null> {
   const iso = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
   const params = new URLSearchParams({
     apikey: key,
-    latlong: `${city.center.lat},${city.center.lon}`,
+    latlong: `${currentCity().center.lat},${currentCity().center.lon}`,
     radius: "10",
     unit: "miles",
     startDateTime: iso(new Date()),

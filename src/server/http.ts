@@ -1,5 +1,6 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
+import { cityOf, withCity } from "@/cities/server";
 import { env } from "./env";
 
 /**
@@ -76,3 +77,15 @@ export function pointFromBody(body: { lat?: unknown; lon?: unknown }): Point | n
 /** The random per-browser id that links saved events, votes and push subscriptions. */
 export const DEVICE = /^[0-9a-f-]{36}$/;
 export const isDevice = (v: unknown): v is string => typeof v === "string" && DEVICE.test(v);
+
+/**
+ * Runs a route handler as the city in its `?city=` parameter (Boston when absent), so the
+ * database, feeds and time zone below it are that city's. Unknown cities get a 400.
+ */
+export function forCity<A extends unknown[]>(handler: (request: Request, ...rest: A) => Promise<Response>) {
+  return (request: Request, ...rest: A): Promise<Response> => {
+    const id = cityOf(request);
+    if (!id) return Promise.resolve(badRequest("unknown city"));
+    return withCity(id, () => handler(request, ...rest));
+  };
+}

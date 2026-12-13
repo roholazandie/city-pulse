@@ -1,5 +1,5 @@
 import { getDb } from "@/server/db/client";
-import { badRequest, requireCron, serverError } from "@/server/http";
+import { badRequest, forCity, requireCron, serverError } from "@/server/http";
 import { geocodeEvents } from "@/server/ingest/geocode";
 import { notifyExits, notifyReminders, notifySurges } from "@/server/notify/notify";
 import { collect } from "@/server/pulse/collect";
@@ -12,11 +12,11 @@ export const maxDuration = 60;
 const GEOCODE_BUDGET_MS = 15_000;
 
 /** Takes a snapshot, then sends due alerts and reminders. Called every 10 minutes by the scheduler. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const denied = requireCron(request);
   if (denied) return denied;
   const params = new URL(request.url).searchParams;
-  if ([...params.keys()].some((k) => k !== "force")) return badRequest("unknown parameter");
+  if ([...params.keys()].some((k) => k !== "force" && k !== "city")) return badRequest("unknown parameter");
   try {
     const result = await collect({ force: params.has("force") });
     if (result.skipped) return Response.json(result);
@@ -48,3 +48,5 @@ export async function GET(request: Request) {
     return serverError("collect", err, "The snapshot failed; see the server logs.");
   }
 }
+
+export const GET = forCity(handleGet);

@@ -1,15 +1,16 @@
 "use client";
 
-import { city } from "@/cities";
 import { useState } from "react";
 import { ago, describeZ } from "@/client/format";
 import type { Here } from "@/client/types";
 import { Chevron } from "@/components/ui";
 import type { Pulse } from "@/server/pulse/surge";
+import { useCity } from "@/client/cityStore";
 
 export const BASELINE_DAYS = 14;
 
 export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
+  const city = useCity();
   const [open, setOpen] = useState(false);
   const weather = pulse.weather[0];
   const learning = pulse.history.days < BASELINE_DAYS;

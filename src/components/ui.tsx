@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { useCity } from "@/client/cityStore";
 import { LogoMark } from "@/components/Logo";
 
 export function IconButton({
@@ -45,10 +46,11 @@ export function IconButton({
 }
 
 export function Loading({ label }: { label: string }) {
+  const city = useCity();
   return (
     <div className="mt-16 flex flex-col items-center gap-3 text-sm text-muted">
       <span className="animate-pulse">
-        <LogoMark size={40} />
+        <LogoMark size={40} cityId={city.id} />
       </span>
       {label}
     </div>

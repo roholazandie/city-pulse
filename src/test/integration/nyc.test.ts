@@ -4,9 +4,8 @@ import { encodeTripUpdates } from "@/server/transit/gtfs-rt";
 import { withTempDb } from "@/test/db";
 import { json, stubFetch } from "@/test/fetch";
 
-// The whole app running as NYC Pulse: Citi Bike, live subway feeds, MTA alerts, NYC venues.
-// The city is picked when the app's modules load, so it's set before any dynamic import.
-process.env.NEXT_PUBLIC_CITY = "nyc";
+// The one app, asked about New York (?city=nyc): Citi Bike, live subway feeds, MTA alerts,
+// NYC venues, and its own database next to Boston's.
 withTempDb();
 process.env.CRON_SECRET = "test-secret";
 delete process.env.TOMTOM_API_KEY;
@@ -81,10 +80,11 @@ const calls = stubFetch(
 );
 
 const cron = (path: string) => new Request(`http://app${path}`, { headers: { authorization: "Bearer test-secret" } });
+const NYC = "city=nyc";
 
 test("a NYC snapshot reads Citi Bike and the MTA, and places the event alert at its station", async () => {
   const { GET } = await import("@/app/api/collect/route");
-  const result = await (await GET(cron("/api/collect"))).json();
+  const result = await (await GET(cron(`/api/collect?${NYC}`))).json();
   assert.deepEqual(result.failed, []);
   assert.equal(result.errors.length, 0, result.errors.join("; "));
   assert.ok(result.cells >= 2);
@@ -95,7 +95,7 @@ test("a NYC snapshot reads Citi Bike and the MTA, and places the event alert at 
 
 test("the NYC pulse names NYC places and shows the celebration", async () => {
   const { GET } = await import("@/app/api/pulse/route");
-  const pulse = await (await GET(new Request("http://app/api/pulse?lat=40.758&lon=-73.9855"))).json();
+  const pulse = await (await GET(new Request(`http://app/api/pulse?lat=40.758&lon=-73.9855&${NYC}`))).json();
   assert.equal(pulse.weather[0].temperature, 31);
   // Packed docks around Times Square, strengthened by the alert next to them.
   const ts = pulse.surges.find((s: { place: string }) => s.place === "Times Square");
@@ -107,7 +107,8 @@ test("the NYC pulse names NYC places and shows the celebration", async () => {
 
 test("getting out of the Garden: live trains when they're within the hour", async () => {
   const { getDb } = await import("@/server/db/client");
-  const db = await getDb();
+  const { withCity } = await import("@/cities/server");
+  const db = await withCity("nyc", () => getDb());
   // The Knicks end in about an hour (listed end), so departures are live.
   await db.query(
     `insert into events (id, title, start_at, end_at, venue, category, sources, source_count, first_seen, last_seen)
@@ -115,7 +116,7 @@ test("getting out of the Garden: live trains when they're within the hour", asyn
     [new Date(now - 90 * 60_000), new Date(now + 65 * 60_000)],
   );
   const { GET } = await import("@/app/api/exit/route");
-  const { plan, detail } = await (await GET(new Request("http://app/api/exit?event=knicks"))).json();
+  const { plan, detail } = await (await GET(new Request(`http://app/api/exit?event=knicks&${NYC}`))).json();
   assert.equal(plan.main.name, "34 St-Penn Station");
   assert.equal(plan.alternatives[0].name, "34 St-Herald Sq");
   const penn = detail.stations[0];
@@ -126,12 +127,22 @@ test("getting out of the Garden: live trains when they're within the hour", asyn
   assert.deepEqual(detail.bikes, []);
 });
 
-test("the page and app use NYC's name and colors", async () => {
-  const { city } = await import("@/cities");
-  const { themeCss } = await import("@/cities/theme");
-  assert.equal(city.appName, "NYC Pulse");
-  assert.match(themeCss(), /--accent:#0039a6;/);
+test("Boston's data stays separate, and an unknown city is refused", async () => {
+  const { GET } = await import("@/app/api/exit/route");
+  // The Knicks game lives in NYC's database only.
+  assert.equal((await GET(new Request("http://app/api/exit?event=knicks&city=boston"))).status, 404);
+  assert.equal((await GET(new Request("http://app/api/exit?event=knicks&city=atlantis"))).status, 400);
+  const { getDb } = await import("@/server/db/client");
+  const { withCity } = await import("@/cities/server");
+  const [boston] = await withCity("boston", async () => (await getDb()).query<{ n: number }>("select count(*)::int as n from collections"));
+  assert.equal(boston.n, 0, "the NYC snapshot didn't land in Boston's database");
+});
+
+test("each city's colors are in the page, under its own selector", async () => {
+  const { allThemesCss } = await import("@/cities/theme");
+  const css = allThemesCss();
+  assert.match(css, /^:root\{--background:#edf0f3;/, "Boston is the default");
+  assert.match(css, /html\[data-city="nyc"\]\{--background:#f1f1ef;.*--accent:#0039a6;/);
   const manifest = (await import("@/app/manifest")).default();
-  assert.equal(manifest.name, "NYC Pulse");
-  assert.equal(manifest.theme_color, "#111111");
+  assert.equal(manifest.name, "City Pulse");
 });

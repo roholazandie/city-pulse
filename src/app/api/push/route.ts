@@ -1,5 +1,5 @@
 import { getDb } from "@/server/db/client";
-import { badRequest, isDevice, readJson, serverError } from "@/server/http";
+import { badRequest, forCity, isDevice, readJson, serverError } from "@/server/http";
 import { isPushEndpoint, vapidPublicKey } from "@/server/notify/push";
 
 /** The public VAPID key the browser needs to subscribe. */
@@ -16,13 +16,19 @@ interface Body {
   device: string;
   digest: boolean;
   surges: boolean;
+  /** Only update a subscription this city already has; never add one. */
+  onlyIfKnown?: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const bool = (v: unknown) => (typeof v === "boolean" ? v : null);
 
-/** Saves a subscription, or updates its location and preferences. */
-export async function POST(request: Request) {
+/**
+ * Saves a subscription for the current city, or updates its location and preferences. With
+ * `onlyIfKnown`, a subscription this city doesn't have yet is left alone (answers null): one
+ * browser subscription is shared by every city, but alerts are turned on per city.
+ */
+async function handlePost(request: Request) {
   const b = await readJson<Body>(request);
   const sub = b.subscription;
   const { p256dh, auth } = sub?.keys ?? {};
@@ -30,9 +36,12 @@ export async function POST(request: Request) {
     return badRequest("invalid push subscription");
   }
   try {
-    const [row] = await (
-      await getDb()
-    ).query<{ digest: boolean; surges: boolean }>(
+    const db = await getDb();
+    if (b.onlyIfKnown) {
+      const [known] = await db.query("select 1 from push_subscriptions where endpoint = $1", [sub!.endpoint]);
+      if (!known) return Response.json(null);
+    }
+    const [row] = await db.query<{ digest: boolean; surges: boolean }>(
       `insert into push_subscriptions (endpoint, subscription, lat, lon, digest, surges, device)
        values ($1, $2::text::jsonb, $3, $4, coalesce($5, true), coalesce($6, true), $7)
        on conflict (endpoint) do update set
@@ -60,7 +69,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function handleDelete(request: Request) {
   const { endpoint } = await readJson<{ endpoint: string }>(request);
   if (typeof endpoint !== "string") return badRequest("endpoint required");
   try {
@@ -70,3 +79,6 @@ export async function DELETE(request: Request) {
     return serverError("push", err);
   }
 }
+
+export const POST = forCity(handlePost);
+export const DELETE = forCity(handleDelete);

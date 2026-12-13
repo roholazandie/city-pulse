@@ -53,7 +53,7 @@ export interface ExitPlan {
  */
 export function venueFor(
   e: Pick<PulseEvent, "venue" | "name" | "lat" | "lon">,
-  venues: Venue[] = cityServer.venues,
+  venues: Venue[] = cityServer().venues,
 ): Venue | null {
   const byName = venues.find((v) => (e.venue && v.match.test(e.venue)) || v.match.test(e.name));
   if (byName || e.venue || e.lat == null || e.lon == null) return byName ?? null;
@@ -79,7 +79,7 @@ export function findExits(
   events: PulseEvent[],
   now: Date,
   surges: Surge[] = [],
-  venues: Venue[] = cityServer.venues,
+  venues: Venue[] = cityServer().venues,
 ): ExitPlan[] {
   const byVenue = new Map<string, ExitPlan>();
   for (const e of events) {
@@ -133,7 +133,7 @@ export async function exitDetail(plan: ExitPlan, now = new Date()): Promise<Exit
   const until = new Date(Math.max(from.getTime() + 30 * 60_000, Date.parse(plan.clearsAt) + 20 * 60_000));
   const stations = [plan.main, ...plan.alternatives];
   const [byStation, bikes] = await Promise.all([
-    cityServer.transit.departures(stations, from, until),
+    cityServer().transit.departures(stations, from, until),
     fetchStations().catch(() => []),
   ]);
 

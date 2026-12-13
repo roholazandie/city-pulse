@@ -1,5 +1,5 @@
 import "server-only";
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 import { pgArray, type Db } from "@/server/db/client";
 import { USER_AGENT } from "@/server/ingest/sources";
 
@@ -7,7 +7,7 @@ import { USER_AGENT } from "@/server/ingest/sources";
 const SPACING_MS = 1100;
 // One slow lookup mustn't eat the rest of a collection's time budget.
 const LOOKUP_TIMEOUT_MS = 6_000;
-const BBOX = city.bbox;
+const bbox = () => currentCity().bbox;
 /** Bump to retry venues that failed under an older lookup method. */
 export const STRATEGY = 2;
 /** Venues whose address came from the model get one more try at that address. */
@@ -34,12 +34,13 @@ async function polite<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Good at street addresses. */
 async function nominatim(q: string): Promise<Point | null> {
+  const b = bbox();
   const params = new URLSearchParams({
     q,
     format: "jsonv2",
     limit: "1",
     countrycodes: "us",
-    viewbox: `${BBOX.west},${BBOX.north},${BBOX.east},${BBOX.south}`,
+    viewbox: `${b.west},${b.north},${b.east},${b.south}`,
     bounded: "1",
   });
   const res = await polite(() =>
@@ -56,12 +57,13 @@ async function nominatim(q: string): Promise<Point | null> {
 
 /** Good at fuzzy place names (theaters, clubs, cafes). City-level matches are rejected as too vague. */
 async function photon(q: string): Promise<Point | null> {
+  const b = bbox();
   const params = new URLSearchParams({
     q,
-    lat: String(city.center.lat),
-    lon: String(city.center.lon),
+    lat: String(currentCity().center.lat),
+    lon: String(currentCity().center.lon),
     limit: "1",
-    bbox: `${BBOX.west},${BBOX.south},${BBOX.east},${BBOX.north}`,
+    bbox: `${b.west},${b.south},${b.east},${b.north}`,
   });
   const res = await polite(() =>
     fetch(`https://photon.komoot.io/api/?${params}`, {
@@ -77,10 +79,11 @@ async function photon(q: string): Promise<Point | null> {
 }
 
 // Names too vague to place: the city's towns on their own, and online/TBA placeholders.
-const GENERIC = new RegExp(
-  `^(${[...city.towns, "online", "virtual", "tba", "tbd", "various( locations)?", "multiple locations", "see website"].join("|")})$`,
-  "i",
-);
+const generic = () =>
+  new RegExp(
+    `^(${[...currentCity().towns, "online", "virtual", "tba", "tbd", "various( locations)?", "multiple locations", "see website"].join("|")})$`,
+    "i",
+  );
 
 /** "Shubert Theatre at the Boch Center" → itself, "Shubert Theatre", "Boch Center"; also dash/comma segments. */
 export function nameVariants(venue: string): string[] {
@@ -89,7 +92,8 @@ export function nameVariants(venue: string): string[] {
   if (at.length === 2) at.forEach((p) => out.add(p.trim()));
   for (const p of venue.split(/\s+[-–|]\s+|,\s*/)) out.add(p.trim());
   // After the full name, longer pieces first: "City Winery Boston" is more specific than "Main Stage".
-  const [full, ...parts] = [...out].filter((v) => v.length >= 4 && !GENERIC.test(v));
+  const vague = generic();
+  const [full, ...parts] = [...out].filter((v) => v.length >= 4 && !vague.test(v));
   return (full ? [full, ...parts.sort((a, b) => b.length - a.length)] : []).slice(0, 4);
 }
 

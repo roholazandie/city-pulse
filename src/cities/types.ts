@@ -1,8 +1,8 @@
 /**
  * What the app needs to know about a city. Everything city-specific lives in one folder per
- * city (src/cities/<id>/); the rest of the code reads it from here. Data in this file's
- * shape is safe for the browser; server-only parts (event sources, venues, transit) are in
- * `CityServer` (src/cities/server.ts).
+ * city (src/cities/<id>/); the rest of the code reads the current one with currentCity().
+ * Data in this file's shape is safe for the browser; server-only parts (event sources,
+ * venues, transit) are in `CityServer` (src/cities/server.ts).
  */
 export type Point = { lat: number; lon: number };
 
@@ -37,10 +37,8 @@ export interface Theme {
 export interface City {
   /** Short id, used in the user agent and when picking a city: "boston". */
   id: string;
-  /** "Boston": used in prose ("Today in Boston") and the header. */
+  /** "Boston": used in prose ("Today in Boston"), the header and the city picker. */
   name: string;
-  /** "Boston Pulse": the installed app's name and page title. */
-  appName: string;
   /** Two-letter state, for map queries: "MA". */
   stateCode: string;
   state: string;
@@ -58,8 +56,6 @@ export interface City {
   places: [name: string, lat: number, lon: number][];
   /** Town names that, alone, are too vague to place a venue ("Boston", "Cambridge"). */
   towns: string[];
-  /** The deployed app, for user agents and push. */
-  siteUrl: string;
   /** National Weather Service forecast grid: office and x,y (from api.weather.gov/points/<lat>,<lon>). */
   weatherGrid: string;
   bikeShare: {
@@ -73,6 +69,12 @@ export interface City {
     /** How riders call the subway in prose: "the T". */
     nickname: string;
   };
+  /**
+   * The Postgres database holding this city's data, on the same server as DATABASE_URL.
+   * Omit to use DATABASE_URL's own database (Boston, which predates the other cities).
+   * Created on first use.
+   */
+  database?: string;
   /** Colors; a city without its own uses the neutral DEFAULT_THEME (src/cities/theme.ts). */
   theme?: Theme;
 }

@@ -7,7 +7,7 @@ import { planNight, type Usage } from "@/server/ingest/llm";
 import { cityServer } from "@/cities/server";
 import type { TransitOption } from "@/server/transit/types";
 import { localDate, walkMinutes } from "@/shared/geo";
-import { cityDateTime, cityTime, longDay, TZ } from "@/shared/time";
+import { cityDateTime, cityTime, longDay, tz } from "@/shared/time";
 
 // Each plan is one model call (about a cent); caps keep a public endpoint from running up the bill.
 const PLANS_PER_DEVICE_PER_DAY = 15;
@@ -87,8 +87,8 @@ export async function makePlan(
     `select id, title, start_at, end_at, all_day, venue, neighborhood, category, price, interest, lat, lon
      from events
      where merged_into is null
-       and start_at >= greatest($2::timestamptz, (($1::date)::timestamp + interval '17 hours') at time zone '${TZ}')
-       and start_at < (($1::date + 1)::timestamp + interval '2 hours') at time zone '${TZ}'
+       and start_at >= greatest($2::timestamptz, (($1::date)::timestamp + interval '17 hours') at time zone '${tz()}')
+       and start_at < (($1::date + 1)::timestamp + interval '2 hours') at time zone '${tz()}'
        and not all_day
        and id not in (select event_id from event_feedback where vote < 0)
      order by pick_rank asc nulls last, interest desc nulls last
@@ -143,7 +143,7 @@ export async function makePlan(
     const at = s.event.lat != null && s.event.lon != null ? { lat: s.event.lat, lon: s.event.lon } : null;
     let transit: TransitOption[] = [];
     const soon = Date.parse(s.event.start) - Date.now() < LIVE_TRANSIT_WITHIN_MIN * 60_000;
-    if (!stops.length && prev && at && soon) transit = (await cityServer.transit.directions(prev, at).catch(() => null))?.options ?? [];
+    if (!stops.length && prev && at && soon) transit = (await cityServer().transit.directions(prev, at).catch(() => null))?.options ?? [];
     stops.push({
       event: s.event,
       note: s.note,

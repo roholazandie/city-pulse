@@ -1,4 +1,4 @@
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 import type { PulseEvent } from "@/server/events/store";
 import type { Baseline } from "@/server/pulse/baseline";
 import type { UnlistedNote } from "@/server/pulse/unlisted";
@@ -138,8 +138,8 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
 /** Why the alert matters, in words; alerts without a parsed reason get a plain phrase, never an id. */
 const reasonFor = (a: AlertRow) => {
   const road = a.cause === "ROAD_EVENT";
-  if (!a.label) return road ? "Road closed nearby" : `${city.transit.agency} changed service nearby`;
-  return road ? `Road closed for ${a.label}` : `${city.transit.agency} changed service for ${a.label}`;
+  if (!a.label) return road ? "Road closed nearby" : `${currentCity().transit.agency} changed service nearby`;
+  return road ? `Road closed for ${a.label}` : `${currentCity().transit.agency} changed service for ${a.label}`;
 };
 
 /**

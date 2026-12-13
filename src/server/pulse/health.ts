@@ -1,5 +1,5 @@
 import "server-only";
-import { city } from "@/cities";
+import { APP, cityPath, currentCity } from "@/cities";
 import type { Db } from "@/server/db/client";
 import { missingProductionSettings } from "@/server/env";
 import { sendOnce, subscribers, subscriptionKey } from "@/server/notify/push";
@@ -79,9 +79,9 @@ export async function reportProblems(db: Db, problems: Problem[], now = new Date
   for (const p of problems) {
     for (const sub of subs) {
       const ok = await sendOnce(db, `health:${p.code}:${today}:${subscriptionKey(sub.endpoint)}`, sub, {
-        title: `${city.appName} needs attention`,
+        title: `${APP.name} (${currentCity().name}) needs attention`,
         body: p.message,
-        url: "/",
+        url: cityPath(),
         tag: `health:${p.code}`,
       });
       if (ok) sent++;

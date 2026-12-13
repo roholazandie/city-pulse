@@ -1,10 +1,10 @@
 import { getDb } from "@/server/db/client";
 import { setMuted, tasteFor, vote } from "@/server/events/taste";
-import { badRequest, isDevice, readJson, serverError } from "@/server/http";
+import { badRequest, forCity, isDevice, readJson, serverError } from "@/server/http";
 import { CATEGORIES } from "@/server/ingest/llm";
 
 /** GET /api/taste?device=… → this device's votes and muted categories. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const device = new URL(request.url).searchParams.get("device");
   if (!isDevice(device)) return badRequest("invalid device");
   try {
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 }
 
 /** POST { device, eventId, vote: 1 | -1 | 0 } to rate an event, or { device, muted: [...] } to set muted categories. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const b = await readJson<{ device: string; eventId: string; vote: number; muted: unknown }>(request);
   if (!isDevice(b.device)) return badRequest("invalid device");
   try {
@@ -36,3 +36,6 @@ export async function POST(request: Request) {
     return serverError("taste", err);
   }
 }
+
+export const GET = forCity(handleGet);
+export const POST = forCity(handlePost);

@@ -1,6 +1,5 @@
 "use client";
 
-import { city } from "@/cities";
 import { useState } from "react";
 import { time, walk } from "@/client/format";
 import { KIND, kindColor } from "@/client/kinds";
@@ -8,11 +7,13 @@ import { mapsUrl } from "@/client/maps";
 import { Chevron, PinIcon, SectionLabel } from "@/components/ui";
 import type { Surge } from "@/server/pulse/surge";
 import type { UnlistedNote } from "@/server/pulse/unlisted";
+import { useCity } from "@/client/cityStore";
 
 export const SURGES_SHOWN = 5;
 
 /** Surges drawn as stops on a T line: each place is a station ringed in its surge kind's line color. */
 export function SurgesView({ surges }: { surges: Surge[] }) {
+  const city = useCity();
   const [all, setAll] = useState(false);
   const shown = all ? surges : surges.slice(0, SURGES_SHOWN);
   if (!surges.length) {

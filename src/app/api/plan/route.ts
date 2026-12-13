@@ -1,12 +1,12 @@
 import { getDb } from "@/server/db/client";
 import { makePlan, MOODS, PlanError, type Mood } from "@/server/events/plan";
-import { badRequest, isDevice, pointFromBody, readJson, serverError } from "@/server/http";
+import { badRequest, forCity, isDevice, pointFromBody, readJson, serverError } from "@/server/http";
 import { isIsoDate } from "@/shared/time";
 
 export const maxDuration = 60;
 
 /** POST { device, date?, lat?, lon?, mood? } → a 2-3 stop evening plan. */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const b = await readJson<{ device: string; date: string; lat: number; lon: number; mood: string }>(request);
   if (!isDevice(b.device)) return badRequest("invalid device");
   if (b.date != null && !isIsoDate(b.date)) return badRequest("date must be a real date as YYYY-MM-DD");
@@ -20,3 +20,5 @@ export async function POST(request: Request) {
     return serverError("plan", err, "Couldn't plan the night right now. Try again in a minute.");
   }
 }
+
+export const POST = forCity(handlePost);

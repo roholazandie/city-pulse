@@ -1,11 +1,11 @@
 import { getDb } from "@/server/db/client";
-import { requireCron, serverError } from "@/server/http";
+import { forCity, requireCron, serverError } from "@/server/http";
 import { checkHealth, reportProblems } from "@/server/pulse/health";
 
 // Called hourly by the scheduler. Answers 200 even when something is wrong, so a problem
 // produces one push per day instead of a failed workflow (and email) every hour; the
 // workflow only fails when the app itself is unreachable or broken.
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const denied = requireCron(request);
   if (denied) return denied;
   try {
@@ -17,3 +17,5 @@ export async function GET(request: Request) {
     return serverError("health", err);
   }
 }
+
+export const GET = forCity(handleGet);

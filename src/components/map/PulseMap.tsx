@@ -2,7 +2,8 @@
 
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { city } from "@/cities";
+import { cityAt } from "@/cities";
+import { useCity } from "@/client/cityStore";
 import { time } from "@/client/format";
 import { KIND } from "@/client/kinds";
 import { showPlanOnMap, usePlan } from "@/client/planStore";
@@ -76,7 +77,9 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | 
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const shown = useRef(new Map<string, { marker: maplibregl.Marker; look: string }>());
-  const firstCenter = useRef<Point>(here ?? city.center);
+  const city = useCity();
+  // Open on you when you're in this city, else on the city itself. (The map is remounted per city.)
+  const firstCenter = useRef<Point>(here && cityAt(here)?.id === city.id ? here : city.center);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const scheme = useColorScheme();

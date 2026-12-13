@@ -1,12 +1,12 @@
 import "server-only";
-import { city } from "@/cities";
+import { currentCity } from "@/cities";
 import type { Db } from "@/server/db/client";
 import { env } from "@/server/env";
-import { ENDS_AT } from "@/server/events/store";
+import { endsAt } from "@/server/events/store";
 import { investigateSurge, type Usage } from "@/server/ingest/llm";
 import type { Surge, SurgeKind } from "@/server/pulse/score";
 import { distanceKm, localDate, localSlot } from "@/shared/geo";
-import { cityTime, longDay, TZ } from "@/shared/time";
+import { cityTime, longDay, tz } from "@/shared/time";
 
 /**
  * Surges nothing explains: no listed event, no transit alert, no road closure. Each stretch of
@@ -20,7 +20,7 @@ const CONTINUES_MIN = 45;
 // Look into a surge once it has held for two snapshots and is clearly unusual.
 const MIN_HELD_MIN = 8;
 const MIN_PEAK = 2.5;
-// Web searches cost money; a handful a day is plenty for one city.
+// Web searches cost money; a handful a day is plenty for one currentCity().
 export const WEB_CHECKS_PER_DAY = 6;
 const CHECKS_PER_RUN = 2;
 // A listed event this close in space and time probably explains it after all.
@@ -180,7 +180,7 @@ async function settle(
 async function webChecksToday(db: Db, now: Date): Promise<number> {
   const [row] = await db.query<{ n: number }>(
     `select count(*)::int as n from unlisted
-     where checked_by = 'web' and (checked_at at time zone '${TZ}')::date = $1::date`,
+     where checked_by = 'web' and (checked_at at time zone '${tz()}')::date = $1::date`,
     [localDate(now)],
   );
   return row?.n ?? 0;
@@ -191,7 +191,7 @@ async function listedEventNear(db: Db, row: Row) {
   const events = await db.query<{ title: string; venue: string | null; start_at: Date; url: string | null; lat: number; lon: number }>(
     `select title, venue, start_at, url, lat, lon from events
      where merged_into is null and lat is not null
-       and start_at < $2::timestamptz + interval '2 hours' and ${ENDS_AT} > $1::timestamptz - interval '1 hour'`,
+       and start_at < $2::timestamptz + interval '2 hours' and ${endsAt()} > $1::timestamptz - interval '1 hour'`,
     [row.first_seen, row.last_seen],
   );
   const near = events
@@ -209,7 +209,7 @@ async function listedEventNear(db: Db, row: Row) {
 
 function question(row: Row): string {
   const start = new Date(row.first_seen);
-  return `Place: ${row.place}, ${city.name} area (around ${row.lat.toFixed(4)}, ${row.lon.toFixed(4)})
+  return `Place: ${row.place}, ${currentCity().name} area (around ${row.lat.toFixed(4)}, ${row.lon.toFixed(4)})
 When: ${longDay(localDate(start))}, busy since ${cityTime(start)}, still busy at ${cityTime(row.last_seen)} (local time)
 What the sensors show:
 ${row.reasons.map((r) => `- ${r}`).join("\n")}

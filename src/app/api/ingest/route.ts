@@ -1,12 +1,12 @@
 import { getDb } from "@/server/db/client";
-import { requireCron, serverError } from "@/server/http";
+import { forCity, requireCron, serverError } from "@/server/http";
 import { notifyDigest } from "@/server/notify/notify";
 import { ingestEvents } from "@/server/ingest/pipeline";
 
 export const maxDuration = 300;
 
 /** Gathers and curates event listings, then sends the morning digest. Called daily by the scheduler. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const denied = requireCron(request);
   if (denied) return denied;
   const fresh = new URL(request.url).searchParams.has("fresh");
@@ -22,3 +22,5 @@ export async function GET(request: Request) {
     return serverError("ingest", err, "The event update failed; see the server logs.");
   }
 }
+
+export const GET = forCity(handleGet);
