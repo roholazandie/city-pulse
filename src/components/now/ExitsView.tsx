@@ -1,5 +1,6 @@
 "use client";
 
+import { city } from "@/cities";
 import { useEffect, useState } from "react";
 import { getJson } from "@/client/api";
 import { time } from "@/client/format";
@@ -40,7 +41,7 @@ function ExitCard({ exit: x, now }: { exit: ExitPlan; now: number }) {
           <span className="mt-2 block text-sm">
             <strong className="font-semibold">{x.main.name}</strong> stays packed until about{" "}
             <span className="font-mono text-[13px]">{time(x.clearsAt)}</span>
-            {x.busyNow && <span style={{ color: "var(--t-red)" }}> · busy already</span>}. Walk {alt.walkMin} min to{" "}
+            {x.busyNow && <span style={{ color: "var(--kind-crowding)" }}> · busy already</span>}. Walk {alt.walkMin} min to{" "}
             <strong className="font-semibold">{alt.name}</strong> <span className="text-muted">({alt.lines})</span> instead.
           </span>
         </span>
@@ -98,7 +99,7 @@ function ExitMore({ exit: x }: { exit: ExitPlan }) {
           ))}
           {result.ok.bikes.length > 0 && (
             <div className="grid gap-1">
-              <p className="font-medium">Bluebikes nearby <span className="font-normal text-muted">· right now</span></p>
+              <p className="font-medium">{city.bikeShare.name} nearby <span className="font-normal text-muted">· right now</span></p>
               {result.ok.bikes.map((b) => (
                 <p key={b.name} className="flex gap-2">
                   <span className="min-w-0 truncate">{b.name}</span>

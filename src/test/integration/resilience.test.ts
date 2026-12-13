@@ -8,12 +8,12 @@ withTempDb();
 process.env.CRON_SECRET = "test-secret";
 delete process.env.TOMTOM_API_KEY;
 
-let bluebikesDown = false;
+let bikesDown = false;
 const stations = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, lat: 42.3508 + i * 0.0004, lon: -71.0628 }));
 stubFetch(
   (url) => {
     if (!url.hostname.includes("lyft.com")) return undefined;
-    if (bluebikesDown) return new Response("down", { status: 503 });
+    if (bikesDown) return new Response("down", { status: 503 });
     return url.href.endsWith("station_information.json")
       ? json({ data: { stations: stations.map((s) => ({ station_id: s.id, name: s.id, lat: s.lat, lon: s.lon })) } })
       : json({
@@ -54,9 +54,9 @@ test("a failed bike feed doesn't blank the Now tab", async () => {
   const before = await (await (await import("@/app/api/pulse/route")).GET(new Request("http://app/api/pulse"))).json();
   assert.ok(before.cells.length > 0);
 
-  bluebikesDown = true;
+  bikesDown = true;
   const failed = await collectNow();
-  assert.deepEqual(failed.failed, ["bluebikes"]);
+  assert.deepEqual(failed.failed, ["bikes"]);
 
   const after = await (await (await import("@/app/api/pulse/route")).GET(new Request("http://app/api/pulse"))).json();
   assert.equal(after.collectedAt, before.collectedAt, "still shows the last complete snapshot");
@@ -73,9 +73,9 @@ test("health flags a feed only when the same one fails three snapshots running",
   await collectNow();
   const problems = await checkHealth(db);
   const failing = problems.find((p) => p.code === "sources-failing");
-  assert.ok(failing, "three bluebikes failures in a row");
-  assert.match(failing.message, /^bluebikes failed three snapshots in a row/);
-  bluebikesDown = false;
+  assert.ok(failing, "three bike-share failures in a row");
+  assert.match(failing.message, /^bikes failed three snapshots in a row/);
+  bikesDown = false;
 });
 
 test("all-day events stay listed until the end of their day", async () => {

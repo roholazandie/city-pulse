@@ -2,11 +2,11 @@
 
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { city } from "@/cities";
 import { time } from "@/client/format";
 import { KIND } from "@/client/kinds";
 import { showPlanOnMap, usePlan } from "@/client/planStore";
 import type { Pulse } from "@/server/pulse/surge";
-import { BOSTON } from "@/shared/geo";
 
 // OpenFreeMap's vector "liberty" style: full color, no API key, and sharp at any zoom or
 // screen density. Night mode dims the map canvas in globals.css; markers are HTML on top,
@@ -76,7 +76,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | 
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const shown = useRef(new Map<string, { marker: maplibregl.Marker; look: string }>());
-  const firstCenter = useRef<Point>(here ?? BOSTON);
+  const firstCenter = useRef<Point>(here ?? city.center);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const scheme = useColorScheme();
@@ -120,7 +120,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | 
 
     for (const c of pulse.cells) {
       if (c.z == null || Math.abs(c.z) < 1) continue;
-      const color = token(c.z > 0 ? "--t-orange" : "--t-blue");
+      const color = token(c.z > 0 ? "--kind-arrivals" : "--kind-exodus");
       const size = 8 + Math.min(10, Math.round(Math.abs(c.z) * 3));
       wanted.push({
         key: `cell:${c.cell}`,
@@ -137,7 +137,7 @@ export default function PulseMap({ pulse, here }: { pulse: Pulse; here: Point | 
     for (const e of pulse.events) {
       if (e.lat == null || e.lon == null) continue;
       const pick = e.pickRank != null;
-      const color = token(pick ? "--gold" : "--muted");
+      const color = token(pick ? "--pick" : "--muted");
       wanted.push({
         key: `event:${e.id}`,
         at: { lat: e.lat, lon: e.lon },

@@ -16,9 +16,9 @@ import type { PulseEvent } from "@/server/events/store";
 
 export const EVENT_DAYS = 7;
 
-/** The next few Boston-local dates as YYYY-MM-DD with weekday and day-of-month labels. */
+/** The next few city-local dates as YYYY-MM-DD with weekday and day-of-month labels. */
 export function upcomingDays(): { date: string; weekday: string; day: string; long: string }[] {
-  // Noon UTC on each calendar date formats as that same date in Boston.
+  // Noon UTC on each calendar date formats as that same date in any US time zone.
   const fmt = (date: string, opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...opts }).format(new Date(`${date}T12:00:00Z`));
   const today = localDate(new Date());

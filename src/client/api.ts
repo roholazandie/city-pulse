@@ -4,7 +4,7 @@ import type { MoodId } from "@/components/events/PlanCard";
 import type { Plan } from "@/server/events/plan";
 import type { PulseEvent } from "@/server/events/store";
 import type { Pulse } from "@/server/pulse/surge";
-import type { Directions } from "@/server/transit/directions";
+import type { Directions } from "@/server/transit/types";
 
 /**
  * Fetches JSON from the app's API. Errors carry the server's message when it sent one, and a

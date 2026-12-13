@@ -39,7 +39,7 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
     label === "Today" ? "tonight" : label === "Tomorrow" ? "tomorrow night" : `${label.split(",")[0]} night`;
   if (!current || state.kind === "loading") {
     return (
-      <section className="mt-4 rounded-2xl bg-harbor p-4 text-white">
+      <section className="mt-4 rounded-2xl bg-brand p-4 text-white">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-[20px] font-bold leading-tight [font-stretch:88%]">Plan {evening}</h2>
@@ -55,7 +55,7 @@ export function PlanCard({ date, label, ...actions }: { date: string; label: str
               key={m}
               onClick={() => setMood(mood === m ? null : m)}
               aria-pressed={mood === m}
-              className={`rounded-full px-3 py-1.5 font-medium ${mood === m ? "bg-white text-harbor" : "bg-white/10 text-white/85"}`}
+              className={`rounded-full px-3 py-1.5 font-medium ${mood === m ? "bg-white text-brand" : "bg-white/10 text-white/85"}`}
             >
               {MOOD_LABEL[m]}
             </button>

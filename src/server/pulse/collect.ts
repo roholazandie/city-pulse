@@ -1,10 +1,11 @@
 import "server-only";
 import { getDb, insertMany, type Db } from "@/server/db/client";
-import { fetchStations, type Station } from "@/server/feeds/bluebikes";
-import { EVENT_CAUSES, fetchAlerts, fetchStopCoords, fetchVehicles, type Alert, type Vehicle } from "@/server/feeds/mbta";
+import { cityServer } from "@/cities/server";
+import { fetchStations, type Station } from "@/server/feeds/bikeshare";
 import { fetchTraffic, type Traffic } from "@/server/feeds/traffic";
 import { foldPending } from "@/server/pulse/baseline";
 import { cellSteps, FLOW_WINDOW_MIN, windowFlow } from "@/server/pulse/flow";
+import { EVENT_CAUSES, type Alert, type Vehicle } from "@/server/transit/types";
 import { cellOf, localDate, localSlot } from "@/shared/geo";
 
 const MIN_INTERVAL_MS = 4 * 60_000;
@@ -101,11 +102,11 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
 async function snapshot(db: Db, now: Date): Promise<CollectResult> {
   const [stations, vehicles, alerts, traffic] = await Promise.allSettled([
     fetchStations(),
-    fetchVehicles(),
-    fetchAlerts(),
+    cityServer.transit.fetchVehicles(),
+    cityServer.transit.fetchAlerts(),
     fetchTraffic(),
   ]);
-  const feeds = { bluebikes: stations, vehicles, alerts, traffic } as const;
+  const feeds = { bikes: stations, vehicles, alerts, traffic } as const;
   const failed = Object.entries(feeds).flatMap(([name, r]) => (r.status === "rejected" ? [name] : []));
   const errors = Object.entries(feeds).flatMap(([name, r]) => (r.status === "rejected" ? [`${name}: ${r.reason}`] : []));
   const road = traffic.status === "fulfilled" ? traffic.value : null;
@@ -224,12 +225,12 @@ async function saveCity(db: Db, now: Date, stations: Station[], vehicles: Vehicl
   );
 }
 
-/** MBTA alerts caused by events, placed at the average of their stops. */
+/** Transit alerts caused by events, placed at the average of their stops. */
 async function saveEventAlerts(db: Db, now: Date, alerts: Alert[], errors: string[]): Promise<number> {
   const eventAlerts = alerts.filter((a) => EVENT_CAUSES.has(a.cause));
   if (!eventAlerts.length) return 0;
   const known = new Set((await db.query<{ id: string }>("select id from alerts where lat is not null")).map((r) => r.id));
-  const coords = await fetchStopCoords([
+  const coords = await cityServer.transit.fetchStopCoords([
     ...new Set(eventAlerts.filter((a) => !known.has(a.id)).flatMap((a) => a.stops)),
   ]).catch((err) => {
     errors.push(String(err));
@@ -252,7 +253,7 @@ async function saveEventAlerts(db: Db, now: Date, alerts: Alert[], errors: strin
   return eventAlerts.length;
 }
 
-/** Event road closures surface exactly like MBTA event alerts. */
+/** Event road closures surface exactly like transit event alerts. */
 async function saveRoadClosures(db: Db, now: Date, road: Traffic | null) {
   if (!road?.eventClosures.length) return;
   await insertMany(

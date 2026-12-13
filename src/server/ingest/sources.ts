@@ -1,11 +1,12 @@
 import "server-only";
+import { city } from "@/cities";
+import { cityServer } from "@/cities/server";
 import { env } from "@/server/env";
-import { BOSTON } from "@/shared/geo";
 import { decode, htmlToText, jsonLdEvents } from "@/server/ingest/html";
 
 const LOCALIST_MAX_PAGES = 5;
 
-export const USER_AGENT = "BostonPulse/1.0 (personal event digest; +https://boston-pulse.vercel.app)";
+export const USER_AGENT = `${city.name.replace(/\s+/g, "")}Pulse/1.0 (personal event digest; +${city.siteUrl})`;
 
 export interface Page {
   source: string;
@@ -14,46 +15,12 @@ export interface Page {
   dates: string[];
   /** How to read it: a web page (default) or a structured calendar feed. */
   kind?: "html" | "localist" | "bibliocommons";
+  /** Who runs the calendar, for feeds whose entries only name a room or branch ("Boston Public Library"). */
+  owner?: string;
 }
 
-/** Listing pages to read. Add a site here and the LLM handles its format. */
-export function listingPages(dates: string[]): Page[] {
-  const days = dates.length;
-  const feeds: Page[] = [
-    // Localist calendars return a week of structured events in one request.
-    { source: "MIT", url: `https://calendar.mit.edu/api/2/events?days=${days}&pp=100`, dates, kind: "localist" },
-    {
-      source: "Northeastern",
-      url: `https://calendar.northeastern.edu/api/2/events?days=${days}&pp=100`,
-      dates,
-      kind: "localist",
-    },
-    { source: "City of Boston", url: "https://www.boston.gov/events", dates },
-  ];
-  return feeds.concat(
-    dates.flatMap((d) => {
-      const [y, m, day] = d.split("-").map(Number);
-      return [
-        {
-          source: "The Boston Calendar",
-          url: `https://www.thebostoncalendar.com/events?date=${d}&day=${day}&month=${m}&year=${y}`,
-          dates: [d],
-        },
-        {
-          source: "Eventbrite",
-          url: `https://www.eventbrite.com/d/ma--boston/all-events/?start_date=${d}&end_date=${d}`,
-          dates: [d],
-        },
-        {
-          source: "Boston Public Library",
-          url: `https://gateway.bibliocommons.com/v2/libraries/bpl/events?startDate=${d}&endDate=${d}&limit=200`,
-          dates: [d],
-          kind: "bibliocommons" as const,
-        },
-      ];
-    }),
-  );
-}
+/** Listing pages to read for the city's events (each city lists its own sites). */
+export const listingPages = (dates: string[]): Page[] => cityServer.listingPages(dates);
 
 async function getJson(url: string) {
   const res = await fetch(url, {
@@ -68,7 +35,7 @@ async function getJson(url: string) {
 const line = (parts: unknown[]) =>
   parts.map((v) => (v == null ? "" : decode(String(v)).replace(/\s+/g, " ").trim())).join(" | ");
 
-/** Localist (MIT, Northeastern): one line per occurrence. */
+/** Localist university calendars (MIT, Northeastern): one line per occurrence. */
 async function readLocalist(page: Page): Promise<PageContent> {
   const lines: string[] = [];
   // Busy weeks run past one page of 100; follow the pages (a few at most).
@@ -86,9 +53,12 @@ async function readLocalist(page: Page): Promise<PageContent> {
   return { text: lines.join("\n"), links: [] };
 }
 
-/** Bibliocommons (Boston Public Library): one line per program, with its branch. */
+/** Bibliocommons public library calendars: one line per program, with its branch. */
 async function readBibliocommons(page: Page): Promise<PageContent> {
   const json = await getJson(page.url);
+  // gateway.bibliocommons.com/v2/libraries/<code>/events → <code>.bibliocommons.com/events/<id>
+  const code = page.url.match(/\/libraries\/([^/]+)\//)?.[1];
+  const library = page.owner ?? page.source;
   const locations = json.entities?.locations ?? {};
   const lines = Object.values(json.entities?.events ?? {}).map((e) => {
     const d = (e as { id: string; definition: Record<string, string> }).definition;
@@ -98,12 +68,8 @@ async function readBibliocommons(page: Page): Promise<PageContent> {
       d.title,
       d.start,
       d.end,
-      !branch
-        ? "Boston Public Library"
-        : /library/i.test(branch)
-          ? `${branch}, Boston Public Library`
-          : `${branch} branch, Boston Public Library`,
-      `https://bpl.bibliocommons.com/events/${id}`,
+      !branch ? library : /library/i.test(branch) ? `${branch}, ${library}` : `${branch} branch, ${library}`,
+      code ? `https://${code}.bibliocommons.com/events/${id}` : null,
       (d.description ?? "").replace(/<[^>]+>/g, " ").slice(0, 160),
     ]);
   });
@@ -138,7 +104,7 @@ export async function readTicketmaster(): Promise<PageContent | null> {
   const iso = (d: Date) => d.toISOString().replace(/\.\d+Z$/, "Z");
   const params = new URLSearchParams({
     apikey: key,
-    latlong: `${BOSTON.lat},${BOSTON.lon}`,
+    latlong: `${city.center.lat},${city.center.lon}`,
     radius: "10",
     unit: "miles",
     startDateTime: iso(new Date()),

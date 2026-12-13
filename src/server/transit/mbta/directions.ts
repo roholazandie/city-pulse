@@ -1,5 +1,6 @@
 import "server-only";
-import { mbtaGet } from "@/server/feeds/mbta";
+import { mbtaGet } from "@/server/transit/mbta/api";
+import type { Directions, TransitOption } from "@/server/transit/types";
 import { walkMinutes } from "@/shared/geo";
 
 const ORIGIN_RADIUS_DEG = 0.006; // about 650 m
@@ -10,28 +11,6 @@ const MAX_OPTIONS = 3;
 const CACHE_MS = 60_000;
 
 type Point = { lat: number; lon: number };
-
-export interface TransitOption {
-  route: string;
-  /** e.g. "Green Line E", "Red Line", "Bus 39". */
-  name: string;
-  /** Hex color without '#', from the MBTA. */
-  color: string;
-  fromStop: string;
-  toStop: string;
-  walkToStopMin: number;
-  /** When to start walking to make this departure. */
-  leaveAt: string;
-  departsAt: string;
-  rideMin: number;
-  walkFromStopMin: number;
-  arriveAt: string;
-}
-
-export interface Directions {
-  walkMin: number;
-  options: TransitOption[];
-}
 
 /** A JSON:API resource from the MBTA v3 API. */
 export type Resource = {

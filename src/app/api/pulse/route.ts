@@ -1,3 +1,4 @@
+import { city } from "@/cities";
 import { pointFromQuery, serverError } from "@/server/http";
 import { getPulse } from "@/server/pulse/surge";
 
@@ -9,6 +10,6 @@ export async function GET(request: Request) {
   try {
     return Response.json(await getPulse(here));
   } catch (err) {
-    return serverError("pulse", err, "Couldn't load Boston's pulse right now. Try again in a minute.");
+    return serverError("pulse", err, `Couldn't load ${city.name}'s pulse right now. Try again in a minute.`);
   }
 }

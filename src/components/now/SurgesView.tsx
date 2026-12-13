@@ -1,5 +1,6 @@
 "use client";
 
+import { city } from "@/cities";
 import { useState } from "react";
 import { time, walk } from "@/client/format";
 import { KIND, kindColor } from "@/client/kinds";
@@ -19,7 +20,7 @@ export function SurgesView({ surges }: { surges: Surge[] }) {
       <>
         <SectionLabel>Right now</SectionLabel>
         <p className="rounded-2xl bg-surface p-6 text-center text-muted">
-          Nothing unusual right now. Boston is running normal.
+          Nothing unusual right now. {city.name} is running normal.
         </p>
       </>
     );

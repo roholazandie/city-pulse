@@ -4,7 +4,7 @@ import { badRequest, pointFromQuery, serverError } from "@/server/http";
 import { distanceKm, localDate } from "@/shared/geo";
 import { isIsoDate } from "@/shared/time";
 
-/** GET /api/events?date=YYYY-MM-DD&lat=&lon= → that Boston day's events, picks first. */
+/** GET /api/events?date=YYYY-MM-DD&lat=&lon= → that local day's events, picks first. */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const date = params.get("date") ?? localDate(new Date());

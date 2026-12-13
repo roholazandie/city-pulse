@@ -57,11 +57,11 @@ export function EventMeta({ event: e }: { event: PulseEvent }) {
   );
 }
 
-/** A top pick: the rank in State House gold, then the reason it made the list. */
+/** A top pick: the rank in the pick color, then the reason it made the list. */
 export function PickRow({ event: e, rank, ...actions }: { event: PulseEvent; rank: number } & RowActions) {
   return (
     <li className="flex gap-3.5 px-4 py-4">
-      <span className="w-5 shrink-0 text-center font-display text-[26px] font-bold leading-none text-gold tabular-nums [font-stretch:80%]">
+      <span className="w-5 shrink-0 text-center font-display text-[26px] font-bold leading-none text-pick tabular-nums [font-stretch:80%]">
         {rank}
       </span>
       <div className="grid min-w-0 flex-1 gap-1.5">
@@ -120,7 +120,7 @@ export function EventActions({
         <button
           onClick={() => toggleSave(e.id)}
           aria-pressed={isSaved}
-          className={`inline-flex items-center gap-1.5 ${isSaved ? "text-gold" : "text-muted hover:text-foreground"}`}
+          className={`inline-flex items-center gap-1.5 ${isSaved ? "text-pick" : "text-muted hover:text-foreground"}`}
         >
           <svg
             viewBox="0 0 24 24"

@@ -1,38 +1,30 @@
-/**
- * The Boston Pulse mark: a heartbeat whose main spike is a Zakim Bridge tower,
- * with its cable stays fanning down to the deck and a gold tip for the State House dome.
- * Plain SVG so it renders in the app and in the generated PNG icons alike.
- */
-export const MARK = {
-  viewBox: "0 0 64 64",
-  cables: [
-    [32, 15, 12, 42],
-    [32, 15, 18, 42],
-    [32, 15, 24, 42],
-    [32, 15, 40, 42],
-    [32, 15, 46, 42],
-    [32, 15, 52, 42],
-  ],
-  pulse: "M6 42 H17 L20 37.5 L23 42 H28.5 L32 12 L35.6 47 L38.4 42 H43 L46.5 36.5 L50 42 H58",
-  dome: { cx: 32, cy: 10.5, r: 3 },
-} as const;
+import { city } from "@/cities";
+import { BostonMark } from "@/cities/boston/Logo";
+import { theme } from "@/cities/theme";
 
-export function LogoMark({ size = 32, tile = true }: { size?: number; tile?: boolean }) {
+type MarkProps = { size?: number; tile?: boolean };
+
+/** Cities with their own mark. Plain SVG, so each renders in the app and in the PNG icons alike. */
+const MARKS: Record<string, (p: MarkProps) => React.ReactElement> = { boston: BostonMark };
+
+/** The app's mark: the city's own when it has one, else a plain pulse line in the city's colors. */
+export function LogoMark(props: MarkProps) {
+  const Mark = MARKS[city.id] ?? PulseMark;
+  return <Mark {...props} />;
+}
+
+function PulseMark({ size = 32, tile = true }: MarkProps) {
   return (
-    <svg width={size} height={size} viewBox={MARK.viewBox} aria-hidden="true">
-      {tile && <rect width="64" height="64" rx="15" fill="#0f1b2a" />}
-      {MARK.cables.map(([x1, y1, x2, y2]) => (
-        <line key={`${x2}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#8fa3bb" strokeWidth="1.1" strokeOpacity="0.55" />
-      ))}
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      {tile && <rect width="64" height="64" rx="15" fill={theme.brand} />}
       <path
-        d={MARK.pulse}
+        d="M6 38 H18 L22 31 L26 38 H29 L33 14 L37 48 L40.5 38 H45 L48 33 L51 38 H58"
         fill="none"
-        stroke="#e8664c"
+        stroke={theme.dark.accent}
         strokeWidth="3.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle {...MARK.dome} fill="#e3b84a" />
     </svg>
   );
 }

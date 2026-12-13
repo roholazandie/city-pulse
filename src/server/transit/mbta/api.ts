@@ -1,5 +1,6 @@
 import "server-only";
-import { env } from "../env";
+import { env } from "@/server/env";
+import type { Alert, Vehicle } from "@/server/transit/types";
 
 const BASE = "https://api-v3.mbta.com";
 
@@ -23,14 +24,7 @@ const OCCUPANCY_LOAD: Record<string, number> = {
   FULL: 2,
 };
 
-export interface Vehicle {
-  route: string;
-  lat: number;
-  lon: number;
-  /** 0 = empty-ish, 2 = packed. Subway trains report per carriage; we take the max. */
-  load: number;
-}
-
+/** Vehicles with their crowding: subway trains report per carriage, and a train is as full as its fullest car. */
 export async function fetchVehicles(): Promise<Vehicle[]> {
   const json = await get("/vehicles?fields[vehicle]=latitude,longitude,occupancy_status,carriages");
   const out: Vehicle[] = [];
@@ -42,22 +36,6 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
     out.push({ route: v.relationships?.route?.data?.id ?? "?", lat: a.latitude, lon: a.longitude, load });
   }
   return out;
-}
-
-/** Causes that mean "something is happening here", as opposed to routine service issues. */
-export const EVENT_CAUSES = new Set(["SPECIAL_EVENT", "PARADE", "DEMONSTRATION", "POLICE_ACTIVITY", "POLICE_ACTION", "FIRE"]);
-
-export interface Alert {
-  id: string;
-  cause: string;
-  effect: string;
-  severity: number;
-  header: string;
-  /** e.g. "National Jacky Liang Day", pulled from "... due to X." */
-  label: string | null;
-  stops: string[];
-  endsAt: string | null;
-  delayMinutes: number;
 }
 
 export async function fetchAlerts(): Promise<Alert[]> {

@@ -1,4 +1,5 @@
 import "server-only";
+import { city } from "@/cities";
 
 /**
  * Every setting the server reads, in one place. Read lazily (functions, not constants) so
@@ -25,7 +26,7 @@ export const env = {
   ticketmasterKey: () => read("TICKETMASTER_API_KEY"),
   vapidPublicKey: () => read("VAPID_PUBLIC_KEY"),
   vapidPrivateKey: () => read("VAPID_PRIVATE_KEY"),
-  vapidSubject: () => read("VAPID_SUBJECT") ?? "https://boston-pulse.vercel.app",
+  vapidSubject: () => read("VAPID_SUBJECT") ?? city.siteUrl,
 };
 
 /** Settings the deployed app needs to do its whole job; reported by the health check. */

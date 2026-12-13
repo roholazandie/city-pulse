@@ -45,22 +45,49 @@ Notifications use Web Push with VAPID keys (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_K
 
 ```
 src/
+  cities/         everything city-specific; see "Adding a city"
+    boston/       city.ts (time zone, map, neighborhoods, names, colors), Logo.tsx, sources.ts, venues.ts, server.ts
+    theme.ts      palette → CSS variables, and the default look for new cities
   app/            Next.js pages and API routes (thin: validate input, call server code)
   server/         server-only code (import "server-only")
     db/           Postgres/PGlite client, versioned migrations, batch helpers
-    feeds/        Bluebikes, MBTA, NWS weather, TomTom traffic
+    feeds/        bike share (GBFS), NWS weather, TomTom traffic
     pulse/        snapshots, bike flow, running baselines, surge scoring, health checks
     ingest/       listing sources, HTML/JSON-LD parsing, Claude extraction, matching, geocoding
     events/       event store, taste, Plan my night
-    transit/      live T and bus directions
+    transit/      the TransitProvider interface, getting-out advice, and adapters (mbta/)
     notify/       Web Push and alert rules
     env.ts        every setting in one place
     http.ts       request helpers: scheduler auth, validation, safe errors
-  shared/         pure helpers used by both sides (grid, Boston time)
+  shared/         pure helpers used by both sides (grid, city-local time)
   client/         browser-side API calls, formatting, small stores
   components/     React UI (now/, events/, map/, shared ui.tsx)
   test/           test helpers and integration tests
 ```
+
+## Adding a city
+
+Each deployment serves one city, chosen at build time with `NEXT_PUBLIC_CITY` (default
+`boston`), with its own database. To add one, say Chicago:
+
+1. Copy `src/cities/boston/` to `src/cities/chicago/` and fill in `city.ts`: time zone, center
+   and bounding box, neighborhoods, the NWS forecast grid (from
+   `api.weather.gov/points/<lat>,<lon>`), the bike share's GBFS URL, and the agency's name.
+2. `sources.ts`: the city's listing sites. Any web page works (the model reads it); Localist
+   and Bibliocommons calendars have structured readers.
+3. Optionally a `theme` and `Logo.tsx` (otherwise the neutral default).
+4. `venues.ts`: big venues and their stations, for "Getting out" (can start empty).
+5. Transit: write an adapter implementing `TransitProvider` (`src/server/transit/types.ts`)
+   next to `transit/mbta/`. Most agencies publish GTFS and GTFS-realtime feeds, so one
+   GTFS adapter would serve many cities.
+6. List the city in `src/cities/index.ts` and `src/cities/server.ts` (and in
+   `src/cities/cities.test.ts`, which checks its settings hang together).
+7. Deploy a new Vercel project with `NEXT_PUBLIC_CITY=chicago` and a fresh database. Surge
+   baselines take about two weeks to mature.
+
+Look: a city's `theme` in `city.ts` sets its colors (written into the page as CSS
+variables), and a mark in `src/cities/<id>/Logo.tsx` listed in `src/components/Logo.tsx`
+sets its logo. A city without either gets a neutral slate palette and a plain pulse mark.
 
 ## Tests
 

@@ -1,5 +1,5 @@
 import { walkMinutesForKm } from "@/shared/geo";
-import { bostonTime } from "@/shared/time";
+import { cityTime } from "@/shared/time";
 
 export function ago(iso: string | null): string {
   if (!iso) return "never";
@@ -13,8 +13,8 @@ export function walk(km: number): string {
   return km < 0.1 ? "right here" : min < 60 ? `${min} min walk` : `${(min / 60).toFixed(1)} h walk`;
 }
 
-/** "7:30 PM" in Boston time. */
-export const time = (iso: string) => bostonTime(iso);
+/** "7:30 PM" in the city's time. */
+export const time = (iso: string) => cityTime(iso);
 
 export function minutesUntil(iso: string): number {
   return Math.round((Date.parse(iso) - Date.now()) / 60_000);

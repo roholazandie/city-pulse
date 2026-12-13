@@ -1,13 +1,15 @@
-/** Boston-local formatting shared by the server, notifications and the app. */
-export const TZ = "America/New_York";
+import { city } from "@/cities";
+
+/** City-local formatting shared by the server, notifications and the app. */
+export const TZ = city.tz;
 
 /** "7:30 PM" */
-export function bostonTime(when: string | Date): string {
+export function cityTime(when: string | Date): string {
   return new Date(when).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
 }
 
 /** "Saturday, December 12, 2026 at 2:38 PM" */
-export function bostonDateTime(when: string | Date): string {
+export function cityDateTime(when: string | Date): string {
   return new Date(when).toLocaleString("en-US", { timeZone: TZ, dateStyle: "full", timeStyle: "short" });
 }
 
@@ -33,7 +35,7 @@ export function isIsoDate(value: unknown): value is string {
   return addDays(value, 0) === value;
 }
 
-/** Hour of the day (0-23) in Boston. */
-export function bostonHour(when: Date): number {
+/** Hour of the day (0-23) in the city. */
+export function cityHour(when: Date): number {
   return Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(when));
 }

@@ -1,15 +1,16 @@
 import "server-only";
+import { city } from "@/cities";
 import type { Db } from "@/server/db/client";
 import { eventsOn } from "@/server/events/store";
 import { sendOnce, subscribers, subscriptionKey, type Subscriber } from "@/server/notify/push";
 import type { Pulse, Surge } from "@/server/pulse/surge";
 import { distanceKm, localDate } from "@/shared/geo";
-import { bostonHour, bostonTime } from "@/shared/time";
+import { cityHour, cityTime } from "@/shared/time";
 
 const SURGE_MIN_SCORE = 3;
 const SURGE_RADIUS_KM = 5;
 const MAX_SURGE_ALERTS_PER_RUN = 2;
-// No surge alerts overnight (Boston time).
+// No surge alerts overnight (local time).
 const QUIET_BEFORE_HOUR = 8;
 const QUIET_AFTER_HOUR = 22;
 // Collections run every ~10 minutes (sometimes later), so look a bit past an hour ahead.
@@ -26,7 +27,7 @@ const KIND_TITLE: Record<Surge["kind"], string> = {
 const subKey = (s: Subscriber) => subscriptionKey(s.endpoint);
 
 export const isQuietHour = (at: Date) => {
-  const hour = bostonHour(at);
+  const hour = cityHour(at);
   return hour < QUIET_BEFORE_HOUR || hour >= QUIET_AFTER_HOUR;
 };
 
@@ -96,7 +97,7 @@ export async function notifyExits(db: Db, pulse: Pulse, now = new Date()): Promi
     for (const sub of subs) {
       const ok = await sendOnce(db, `exit:${x.eventId}:${subKey(sub)}`, sub, {
         title: `Leaving ${x.venue}?`,
-        body: `${x.main.name} stays packed until about ${bostonTime(x.clearsAt)}. ${alt.name} (${alt.lines}) is a ${alt.walkMin} min walk.`,
+        body: `${x.main.name} stays packed until about ${cityTime(x.clearsAt)}. ${alt.name} (${alt.lines}) is a ${alt.walkMin} min walk.`,
         url: "/",
         tag: `exit:${x.eventId}`,
       });
@@ -112,11 +113,11 @@ export async function notifyDigest(db: Db, now = new Date()): Promise<number> {
   const picks = (await eventsOn(db, today, now)).filter((e) => e.pickRank != null).slice(0, 3);
   if (!picks.length) return 0;
 
-  const body = picks.map((e) => `${e.name}${e.allDay ? "" : ` (${bostonTime(e.start)})`}`).join(" · ");
+  const body = picks.map((e) => `${e.name}${e.allDay ? "" : ` (${cityTime(e.start)})`}`).join(" · ");
   let sent = 0;
   for (const sub of (await subscribers(db)).filter((s) => s.digest)) {
     const ok = await sendOnce(db, `digest:${today}:${subKey(sub)}`, sub, {
-      title: "Today in Boston",
+      title: `Today in ${city.name}`,
       body,
       url: "/#events",
       tag: "digest",
@@ -139,7 +140,7 @@ export async function notifyReminders(db: Db): Promise<number> {
   let sent = 0;
   for (const r of rows) {
     const ok = await sendOnce(db, `remind:${r.event_id}:${subKey(r)}`, r, {
-      title: `Starts at ${bostonTime(r.start_at)}`,
+      title: `Starts at ${cityTime(r.start_at)}`,
       body: r.venue ? `${r.title} · ${r.venue}` : r.title,
       url: "/#events",
       tag: `remind:${r.event_id}`,

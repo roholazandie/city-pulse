@@ -1,3 +1,4 @@
+import { city } from "@/cities";
 import { getDb } from "@/server/db/client";
 import { badRequest, readJson, serverError } from "@/server/http";
 import { send, type Subscriber } from "@/server/notify/push";
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     );
     if (!sub) return Response.json({ error: "This device isn't subscribed." }, { status: 404 });
     await send(db, sub, {
-      title: "Boston Pulse alerts are on",
+      title: `${city.name} Pulse alerts are on`,
       body: "You'll get today's top picks each morning and a heads-up when it gets unusually busy nearby.",
       url: "/",
       tag: "test",

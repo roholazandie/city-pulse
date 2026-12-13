@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { fetchDirections } from "@/client/api";
 import { minutesUntil, time } from "@/client/format";
 import { transitUrl } from "@/client/maps";
-import type { Directions } from "@/server/transit/directions";
+import type { Directions } from "@/server/transit/types";
 
 /** Live single-seat T and bus options from where you are, with a Maps fallback for anything more complex. */
 export function GetThere({ from, to }: { from: { lat: number; lon: number }; to: { lat: number; lon: number } }) {

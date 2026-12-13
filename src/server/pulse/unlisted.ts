@@ -1,14 +1,15 @@
 import "server-only";
+import { city } from "@/cities";
 import type { Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { ENDS_AT } from "@/server/events/store";
 import { investigateSurge, type Usage } from "@/server/ingest/llm";
 import type { Surge, SurgeKind } from "@/server/pulse/score";
 import { distanceKm, localDate, localSlot } from "@/shared/geo";
-import { bostonTime, longDay } from "@/shared/time";
+import { cityTime, longDay, TZ } from "@/shared/time";
 
 /**
- * Surges nothing explains: no listed event, no MBTA alert, no road closure. Each stretch of
+ * Surges nothing explains: no listed event, no transit alert, no road closure. Each stretch of
  * time a place stays busy like that becomes one row, which gets looked into once (first in
  * the event listings, then with a web search), so over the weeks the app keeps its own
  * calendar of things nobody announced, and notices the ones that repeat.
@@ -179,7 +180,7 @@ async function settle(
 async function webChecksToday(db: Db, now: Date): Promise<number> {
   const [row] = await db.query<{ n: number }>(
     `select count(*)::int as n from unlisted
-     where checked_by = 'web' and (checked_at at time zone 'America/New_York')::date = $1::date`,
+     where checked_by = 'web' and (checked_at at time zone '${TZ}')::date = $1::date`,
     [localDate(now)],
   );
   return row?.n ?? 0;
@@ -201,15 +202,15 @@ async function listedEventNear(db: Db, row: Row) {
   const { e } = near;
   return {
     cause: e.title.slice(0, 80),
-    detail: [e.venue, `listed for ${bostonTime(e.start_at)}`].filter(Boolean).join(" · "),
+    detail: [e.venue, `listed for ${cityTime(e.start_at)}`].filter(Boolean).join(" · "),
     url: e.url,
   };
 }
 
 function question(row: Row): string {
   const start = new Date(row.first_seen);
-  return `Place: ${row.place}, Boston area (around ${row.lat.toFixed(4)}, ${row.lon.toFixed(4)})
-When: ${longDay(localDate(start))}, busy since ${bostonTime(start)}, still busy at ${bostonTime(row.last_seen)} (Boston time)
+  return `Place: ${row.place}, ${city.name} area (around ${row.lat.toFixed(4)}, ${row.lon.toFixed(4)})
+When: ${longDay(localDate(start))}, busy since ${cityTime(start)}, still busy at ${cityTime(row.last_seen)} (local time)
 What the sensors show:
 ${row.reasons.map((r) => `- ${r}`).join("\n")}
 

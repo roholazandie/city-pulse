@@ -1,3 +1,4 @@
+import { city } from "@/cities";
 import type { PulseEvent } from "@/server/events/store";
 
 /** Opens Apple Maps on iPhone/iPad and Google Maps elsewhere. */
@@ -16,5 +17,5 @@ export function transitUrl(from: { lat: number; lon: number }, to: { lat: number
 
 export function eventPlaceQuery(e: PulseEvent): string | null {
   if (!e.venue && !e.address) return e.lat != null && e.lon != null ? `${e.lat},${e.lon}` : null;
-  return [e.venue, e.address ?? `${e.neighborhood ?? "Boston"}, MA`].filter(Boolean).join(", ");
+  return [e.venue, e.address ?? `${e.neighborhood ?? city.name}, ${city.stateCode}`].filter(Boolean).join(", ");
 }

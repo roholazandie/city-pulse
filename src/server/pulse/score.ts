@@ -1,3 +1,4 @@
+import { city } from "@/cities";
 import type { PulseEvent } from "@/server/events/store";
 import type { Baseline } from "@/server/pulse/baseline";
 import type { UnlistedNote } from "@/server/pulse/unlisted";
@@ -137,12 +138,12 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
 /** Why the alert matters, in words; alerts without a parsed reason get a plain phrase, never an id. */
 const reasonFor = (a: AlertRow) => {
   const road = a.cause === "ROAD_EVENT";
-  if (!a.label) return road ? "Road closed nearby" : "MBTA changed service nearby";
-  return road ? `Road closed for ${a.label}` : `MBTA changed service for ${a.label}`;
+  if (!a.label) return road ? "Road closed nearby" : `${city.transit.agency} changed service nearby`;
+  return road ? `Road closed for ${a.label}` : `${city.transit.agency} changed service for ${a.label}`;
 };
 
 /**
- * Event alerts (MBTA detours, event road closures) grouped by what they're for. Each group
+ * Event alerts (transit detours, event road closures) grouped by what they're for. Each group
  * strengthens a cell surge nearby, or becomes its own "event" surge.
  */
 export function addAlertSurges(surges: Surge[], alerts: AlertRow[]): void {

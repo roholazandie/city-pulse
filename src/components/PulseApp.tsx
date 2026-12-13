@@ -1,5 +1,6 @@
 "use client";
 
+import { city } from "@/cities";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CACHED, canUseCache, fetchPulse } from "@/client/api";
@@ -95,7 +96,7 @@ export default function PulseApp() {
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-2.5">
           <LogoMark size={46} />
           <div className="min-w-0 flex-1 leading-none">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-accent">Boston</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-accent">{city.name}</div>
             <div className="mt-0.5 font-display text-[27px] font-bold tracking-tight [font-stretch:80%]">Pulse</div>
           </div>
           <IconButton label="Alerts" active={alertsOpen} onClick={() => setAlertsOpen(!alertsOpen)}>
@@ -117,10 +118,10 @@ export default function PulseApp() {
           <p className="mb-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">
             {pulse
               ? `Offline or the server didn't answer, so this is the last saved view (${ago(pulse.collectedAt)}). Tap refresh to try again.`
-              : `Couldn't load Boston Pulse: ${error}. Check your connection and tap refresh.`}
+              : `Couldn't load ${city.name} Pulse: ${error}. Check your connection and tap refresh.`}
           </p>
         )}
-        {!pulse && !error && <Loading label="Taking Boston's pulse…" />}
+        {!pulse && !error && <Loading label={`Taking ${city.name}'s pulse…`} />}
 
         {pulse && tab === "surges" && (
           <>

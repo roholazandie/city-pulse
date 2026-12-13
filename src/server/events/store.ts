@@ -1,5 +1,6 @@
 import "server-only";
 import { pgArray, type Db } from "@/server/db/client";
+import { TZ } from "@/shared/time";
 
 export interface PulseEvent {
   id: string;
@@ -25,11 +26,11 @@ export interface PulseEvent {
 const COLUMNS = `id, title, start_at, end_at, all_day, venue, address, neighborhood, lat, lon, url, price, category, interest, why,
                  pick_why, sources, pick_rank`;
 /**
- * When an event is over: its end time, or the end of its Boston day for all-day events,
+ * When an event is over: its end time, or the end of its local day for all-day events,
  * or three hours after it starts when no end is listed.
  */
 export const ENDS_AT = `coalesce(end_at, case when all_day
-  then (((start_at at time zone 'America/New_York')::date + 1)::timestamp at time zone 'America/New_York')
+  then (((start_at at time zone '${TZ}')::date + 1)::timestamp at time zone '${TZ}')
   else start_at + interval '3 hours' end)`;
 
 const ORDER = "order by pick_rank asc nulls last, interest desc nulls last, start_at";
@@ -47,13 +48,13 @@ export async function upcomingEvents(db: Db, now: Date): Promise<PulseEvent[]> {
   return rows.map(toEvent);
 }
 
-/** Events starting on a Boston-local date (YYYY-MM-DD), hiding ones that are already over. */
+/** Events starting on a city-local date (YYYY-MM-DD), hiding ones that are already over. */
 export async function eventsOn(db: Db, date: string, now: Date): Promise<PulseEvent[]> {
   const rows = await db.query<Record<string, never>>(
     `select ${COLUMNS} from events
      where merged_into is null
-       and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
-       and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
+       and start_at >= ($1::date)::timestamp at time zone '${TZ}'
+       and start_at < ($1::date + 1)::timestamp at time zone '${TZ}'
        and ${ENDS_AT} > $2
      ${ORDER} limit 300`,
     [date, now],

@@ -1,5 +1,6 @@
 "use client";
 
+import { city } from "@/cities";
 import { useEffect, useState } from "react";
 import { getJson, postJson } from "@/client/api";
 import { deviceId } from "@/client/device";
@@ -75,7 +76,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
   const enable = () =>
     run(async () => {
       if ((await Notification.requestPermission()) !== "granted") {
-        setNote("Notifications are blocked. Allow them for Boston Pulse in Settings → Notifications.");
+        setNote(`Notifications are blocked. Allow them for ${city.name} Pulse in Settings → Notifications.`);
         return;
       }
       const { publicKey } = await getJson<{ publicKey: string }>("/api/push");

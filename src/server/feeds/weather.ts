@@ -1,4 +1,5 @@
 import "server-only";
+import { city } from "@/cities";
 
 export interface Weather {
   name: string;
@@ -12,8 +13,8 @@ let cached: { at: number; value: Weather[] } | undefined;
 
 export async function fetchWeather(): Promise<Weather[]> {
   if (cached && Date.now() - cached.at < 30 * 60_000) return cached.value;
-  const res = await fetch("https://api.weather.gov/gridpoints/BOX/71,90/forecast", {
-    headers: { "user-agent": "boston-pulse (personal project)", accept: "application/geo+json" },
+  const res = await fetch(`https://api.weather.gov/gridpoints/${city.weatherGrid}/forecast`, {
+    headers: { "user-agent": `${city.id}-pulse (personal project)`, accept: "application/geo+json" },
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),
   });

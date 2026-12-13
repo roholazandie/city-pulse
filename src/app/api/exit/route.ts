@@ -1,3 +1,4 @@
+import { city } from "@/cities";
 import { getDb } from "@/server/db/client";
 import { eventsByIds } from "@/server/events/store";
 import { badRequest, serverError } from "@/server/http";
@@ -12,6 +13,6 @@ export async function GET(request: Request) {
     if (!plan) return Response.json({ error: "No exit advice for that event right now." }, { status: 404 });
     return Response.json({ plan, detail: await exitDetail(plan) });
   } catch (err) {
-    return serverError("exit", err, "Couldn't reach the MBTA for departures.");
+    return serverError("exit", err, `Couldn't reach the ${city.transit.agency} for departures.`);
   }
 }

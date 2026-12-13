@@ -1,5 +1,6 @@
 "use client";
 
+import { city } from "@/cities";
 import { useState } from "react";
 import { ago, describeZ } from "@/client/format";
 import type { Here } from "@/client/types";
@@ -34,14 +35,14 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
           {weather && <p>{weather.detail}</p>}
           {pulse.city && (
             <p>
-              The MBTA reports {pulse.city.trafficAlerts} {pulse.city.trafficAlerts === 1 ? "delay" : "delays"} caused by
+              The {city.transit.agency} reports {pulse.city.trafficAlerts} {pulse.city.trafficAlerts === 1 ? "delay" : "delays"} caused by
               traffic. Across all its delay alerts, riders are losing about {pulse.city.delayMinutes} minutes
               {pulse.city.delayZ != null && ` (${describeZ(pulse.city.delayZ)})`}.
             </p>
           )}
           {pulse.city?.roadJams != null && (
             <p>
-              {pulse.city.roadJams} traffic jams on Boston roads, adding about {pulse.city.roadDelayMinutes} minutes of
+              {pulse.city.roadJams} traffic jams on {city.name} roads, adding about {pulse.city.roadDelayMinutes} minutes of
               delay in total.
             </p>
           )}
@@ -51,9 +52,9 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
           {learning && (
             <div>
               <p>
-                Learning Boston&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS} (
+                Learning {city.name}&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS} (
                 {pulse.history.collections.toLocaleString()} snapshots). Until each neighborhood has a few days of
-                history, only obvious hotspots and MBTA event alerts show up.
+                history, only obvious hotspots and {city.transit.agency} event alerts show up.
               </p>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
                 <div

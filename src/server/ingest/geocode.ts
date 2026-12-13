@@ -1,4 +1,5 @@
 import "server-only";
+import { city } from "@/cities";
 import { pgArray, type Db } from "@/server/db/client";
 import { USER_AGENT } from "@/server/ingest/sources";
 
@@ -6,7 +7,7 @@ import { USER_AGENT } from "@/server/ingest/sources";
 const SPACING_MS = 1100;
 // One slow lookup mustn't eat the rest of a collection's time budget.
 const LOOKUP_TIMEOUT_MS = 6_000;
-const BBOX = { west: -71.35, south: 42.2, east: -70.85, north: 42.52 };
+const BBOX = city.bbox;
 /** Bump to retry venues that failed under an older lookup method. */
 export const STRATEGY = 2;
 /** Venues whose address came from the model get one more try at that address. */
@@ -57,8 +58,8 @@ async function nominatim(q: string): Promise<Point | null> {
 async function photon(q: string): Promise<Point | null> {
   const params = new URLSearchParams({
     q,
-    lat: "42.36",
-    lon: "-71.06",
+    lat: String(city.center.lat),
+    lon: String(city.center.lon),
     limit: "1",
     bbox: `${BBOX.west},${BBOX.south},${BBOX.east},${BBOX.north}`,
   });
@@ -75,8 +76,11 @@ async function photon(q: string): Promise<Point | null> {
   return { lat: hit.geometry.coordinates[1], lon: hit.geometry.coordinates[0] };
 }
 
-const GENERIC =
-  /^(boston|cambridge|somerville|online|virtual|tba|tbd|various( locations)?|multiple locations|see website)$/i;
+// Names too vague to place: the city's towns on their own, and online/TBA placeholders.
+const GENERIC = new RegExp(
+  `^(${[...city.towns, "online", "virtual", "tba", "tbd", "various( locations)?", "multiple locations", "see website"].join("|")})$`,
+  "i",
+);
 
 /** "Shubert Theatre at the Boch Center" → itself, "Shubert Theatre", "Boch Center"; also dash/comma segments. */
 export function nameVariants(venue: string): string[] {

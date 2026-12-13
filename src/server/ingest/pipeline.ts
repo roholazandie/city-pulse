@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { getDb, insertMany, type Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { localDate } from "@/shared/geo";
-import { addDays, bostonDateTime, bostonTime, longDay } from "@/shared/time";
+import { addDays, cityDateTime, cityTime, longDay, TZ } from "@/shared/time";
 import { fetchWeather } from "@/server/feeds/weather";
 import { tasteSummary } from "@/server/events/taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "@/server/ingest/geocode";
@@ -90,7 +90,7 @@ export function gate(limit: number) {
  * matinee and an evening show of the same title apart.
  */
 export function eventId(date: string, start: Date, allDay: boolean, tokens: Set<string>): string {
-  const time = allDay ? "all-day" : bostonTime(start);
+  const time = allDay ? "all-day" : cityTime(start);
   return createHash("sha1")
     .update(`${date}|${time}|${[...tokens].sort().join(" ")}`)
     .digest("hex")
@@ -355,7 +355,7 @@ export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummar
 async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary) {
   const weather = await fetchWeather().catch(() => []);
   const weatherLine = `Weather: ${weather.map((w) => `${w.name}: ${w.detail}`).join(" ") || "unknown"}`;
-  const nowLine = `Now: ${bostonDateTime(now)}`;
+  const nowLine = `Now: ${cityDateTime(now)}`;
   // Muted categories and thumbed-down events are never offered; likes and dislikes steer the rest.
   const taste = await tasteSummary(db);
   const disliked = new Set(
@@ -369,8 +369,8 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
         `select id, title, start_at, end_at, all_day, venue, price, category, interest, why, sources, source_count
        from events
        where merged_into is null
-         and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
-         and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'
+         and start_at >= ($1::date)::timestamp at time zone '${TZ}'
+         and start_at < ($1::date + 1)::timestamp at time zone '${TZ}'
          and (all_day or start_at > $2)
        order by interest desc nulls last limit 250`,
         [date, now],
@@ -384,7 +384,7 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
     const lines = rows.map((r) =>
       [
         r.id,
-        r.all_day ? "all day" : bostonTime(r.start_at),
+        r.all_day ? "all day" : cityTime(r.start_at),
         r.title,
         r.venue ?? "?",
         r.category,
@@ -407,8 +407,8 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
     await db.query(
       `update events set pick_rank = null, pick_why = null
        where pick_rank is not null
-         and start_at >= ($1::date)::timestamp at time zone 'America/New_York'
-         and start_at < ($1::date + 1)::timestamp at time zone 'America/New_York'`,
+         and start_at >= ($1::date)::timestamp at time zone '${TZ}'
+         and start_at < ($1::date + 1)::timestamp at time zone '${TZ}'`,
       [dates[i]],
     );
     const byId = new Map(rows.map((r) => [r.id, r]));
