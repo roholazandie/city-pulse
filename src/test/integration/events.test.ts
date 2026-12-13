@@ -200,3 +200,24 @@ test("an older copy of an event without a link gets the link from today's listin
   const [row] = await db.query<{ url: string | null }>("select url from events where id = 'stale-carols'");
   assert.equal(row.url, "https://www.eventbrite.com/e/carols");
 });
+
+test("an event left on a wrong day gets its page from the same venue's listing", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const db = await getDb();
+  // An earlier read put the carols on today too; today's listings don't have them.
+  await db.query(
+    `insert into events (id, title, start_at, venue, sources, source_count, first_seen, last_seen)
+     values ('carols-wrong-day', 'Candlelight Carols', $1, 'Trinity Church', '[]'::jsonb, 1, now(), now()),
+            ('other-venue', 'Candlelight Carols', $1, 'Somewhere Else', '[]'::jsonb, 1, now(), now())`,
+    [new Date(Date.now() + 3600_000)],
+  );
+  const { GET } = await import("@/app/api/ingest/route");
+  await GET(new Request("http://app/api/ingest", { headers: { authorization: "Bearer test-secret" } }));
+  const rows = await db.query<{ id: string; url: string | null }>(
+    "select id, url from events where id in ('carols-wrong-day', 'other-venue') order by id",
+  );
+  assert.deepEqual(rows, [
+    { id: "carols-wrong-day", url: "https://www.eventbrite.com/e/carols" },
+    { id: "other-venue", url: null },
+  ]);
+});

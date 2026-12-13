@@ -304,11 +304,15 @@ export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<Ing
     });
   }
 
-  // A stored event still without a link takes one from a same-day listing of the same event,
-  // even at a different time (a run of shows listed once per day, or an earlier misread time).
+  // A stored event still without a link takes one from a listing of the same event: the same
+  // day at any time (a run of shows, or an earlier misread time), or failing that the same
+  // venue on another day (a date an earlier read got wrong; the event's page has the real one).
+  const sameVenue = (a: string | null, b: string | null) => !!a && !!b && similar(titleTokens(a), titleTokens(b));
   for (const p of pool) {
     if (p.row.url) continue;
-    const linked = incoming.find((e) => e.url && localDate(new Date(Date.parse(e.start))) === p.date && similar(titleTokens(e.title), p.tokens));
+    const listed = incoming.filter((e) => e.url && similar(titleTokens(e.title), p.tokens));
+    const linked =
+      listed.find((e) => localDate(new Date(Date.parse(e.start))) === p.date) ?? listed.find((e) => sameVenue(e.venue, p.row.venue));
     if (linked) {
       p.row.url = linked.url;
       p.dirty = true;
