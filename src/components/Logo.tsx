@@ -1,11 +1,13 @@
 import { CITIES } from "@/cities";
 import { BostonMark } from "@/cities/boston/Logo";
+import { MilanMark } from "@/cities/milan/Logo";
+import { NycMark } from "@/cities/nyc/Logo";
 import { DEFAULT_THEME, themeOf } from "@/cities/theme";
 
 type MarkProps = { size?: number; tile?: boolean };
 
 /** Cities with their own mark. Plain SVG, so each renders in the app and in the PNG icons alike. */
-const MARKS: Record<string, (p: MarkProps) => React.ReactElement> = { boston: BostonMark };
+const MARKS: Record<string, (p: MarkProps) => React.ReactElement> = { boston: BostonMark, nyc: NycMark, milan: MilanMark };
 
 /**
  * A city's mark: its own when it has one, else a plain pulse line in its colors. Without a
