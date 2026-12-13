@@ -164,12 +164,15 @@ async function extractPage(
   const foundTokens = found.map((e) => titleTokens(e.title));
   const events = [
     ...found,
-    ...(earlier?.events ?? []).filter((old) => {
-      const start = Date.parse(old.start);
-      if (!Number.isFinite(start) || !covered.has(localDate(new Date(start)))) return false;
-      const t = titleTokens(old.title);
-      return !foundTokens.some((f) => similar(f, t));
-    }),
+    ...(earlier?.events ?? [])
+      .filter((old) => {
+        const start = Date.parse(old.start);
+        if (!Number.isFinite(start) || !covered.has(localDate(new Date(start)))) return false;
+        const t = titleTokens(old.title);
+        return !foundTokens.some((f) => similar(f, t));
+      })
+      // Earlier runs may have kept an event without its link; this read may have it.
+      .map((old) => (old.url ? old : { ...old, url: resolveLink(null, old.title, content) })),
   ];
   await db.query(
     `insert into source_pages (url, source, hash, events, links, fetched_at) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,now())
@@ -299,6 +302,17 @@ export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<Ing
       date,
       dirty: true,
     });
+  }
+
+  // A stored event still without a link takes one from a same-day listing of the same event,
+  // even at a different time (a run of shows listed once per day, or an earlier misread time).
+  for (const p of pool) {
+    if (p.row.url) continue;
+    const linked = incoming.find((e) => e.url && localDate(new Date(Date.parse(e.start))) === p.date && similar(titleTokens(e.title), p.tokens));
+    if (linked) {
+      p.row.url = linked.url;
+      p.dirty = true;
+    }
   }
 
   // One batched upsert instead of a query per event.

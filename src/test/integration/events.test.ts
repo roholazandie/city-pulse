@@ -184,3 +184,19 @@ test("plan my night uses only real events, in order, and caps plans per device",
   assert.equal(capped.status, 429);
   assert.equal((await POST(post("/api/plan", { device: "bad" }))).status, 400);
 });
+
+test("an older copy of an event without a link gets the link from today's listing", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const db = await getDb();
+  // Saved by an earlier run at a misread time (6 hours off), with no link of its own.
+  await db.query(
+    `insert into events (id, title, start_at, venue, sources, source_count, first_seen, last_seen)
+     values ('stale-carols', 'Candlelight Carols', $1, 'Trinity Church', '[]'::jsonb, 1, now(), now())`,
+    [at("15:30")],
+  );
+  const { GET } = await import("@/app/api/ingest/route");
+  const summary = await (await GET(new Request("http://app/api/ingest", { headers: { authorization: "Bearer test-secret" } }))).json();
+  assert.deepEqual(summary.errors, []);
+  const [row] = await db.query<{ url: string | null }>("select url from events where id = 'stale-carols'");
+  assert.equal(row.url, "https://www.eventbrite.com/e/carols");
+});
