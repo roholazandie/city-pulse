@@ -133,7 +133,7 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
 2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
 3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET` (for NYC: `NYC_COLLECT_URL` and `NYC_CRON_SECRET`; each city's jobs run in a matrix and skip a city whose URL isn't set). `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
 ## Taste

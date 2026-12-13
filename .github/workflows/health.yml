@@ -13,13 +13,14 @@ jobs:
       # One deployment per city. A city whose URL secret isn't set yet is skipped.
       matrix:
         include:
-          - { city: boston, url: COLLECT_URL }
-          - { city: nyc, url: NYC_COLLECT_URL }
+          - { city: boston, url: COLLECT_URL, secret: CRON_SECRET }
+          - { city: nyc, url: NYC_COLLECT_URL, secret: NYC_CRON_SECRET }
     runs-on: ubuntu-latest
     env:
       URL: ${{ secrets[matrix.url] }}
+      TOKEN: ${{ secrets[matrix.secret] }}
     timeout-minutes: 3
     steps:
       - if: env.URL != ''
         run: |
-          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "$URL/api/health"
+          curl -fsS --max-time 60 -H "Authorization: Bearer $TOKEN" "$URL/api/health"

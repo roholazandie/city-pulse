@@ -1,6 +1,6 @@
 # Gathers event listings and runs the LLM extraction + curation once a day (7 AM Eastern, 12:00 UTC).
 # Run it by hand from the Actions tab ("Run workflow") for an extra refresh.
-# Uses the same COLLECT_URL and CRON_SECRET repo secrets as collect.yml.
+# Uses the same per-city URL and secret repo secrets as collect.yml.
 name: ingest-events
 on:
   schedule:
@@ -18,13 +18,14 @@ jobs:
       # One deployment per city. A city whose URL secret isn't set yet is skipped.
       matrix:
         include:
-          - { city: boston, url: COLLECT_URL }
-          - { city: nyc, url: NYC_COLLECT_URL }
+          - { city: boston, url: COLLECT_URL, secret: CRON_SECRET }
+          - { city: nyc, url: NYC_COLLECT_URL, secret: NYC_CRON_SECRET }
     runs-on: ubuntu-latest
     env:
       URL: ${{ secrets[matrix.url] }}
+      TOKEN: ${{ secrets[matrix.secret] }}
     timeout-minutes: 8
     steps:
       - if: env.URL != ''
         run: |
-          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "$URL/api/ingest${{ inputs.fresh && '?fresh=1' || '' }}"
+          curl -fsS --max-time 330 -H "Authorization: Bearer $TOKEN" "$URL/api/ingest${{ inputs.fresh && '?fresh=1' || '' }}"
