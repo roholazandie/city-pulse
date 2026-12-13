@@ -122,7 +122,8 @@ export interface ExitDepartures {
 export interface ExitDetail {
   from: string;
   until: string;
-  stations: ExitDepartures[];
+  /** Null when the agency only publishes live times and it's too early for them. */
+  stations: ExitDepartures[] | null;
   bikes: { name: string; bikes: number; docks: number; walkMin: number }[];
 }
 
@@ -139,7 +140,7 @@ export async function exitDetail(plan: ExitPlan, now = new Date()): Promise<Exit
   return {
     from: from.toISOString(),
     until: until.toISOString(),
-    stations: stations.map((st) => ({ station: st.name, walkMin: st.walkMin, routes: byStation.get(st.id) ?? [] })),
+    stations: byStation && stations.map((st) => ({ station: st.name, walkMin: st.walkMin, routes: byStation.get(st.id) ?? [] })),
     bikes: bikes
       .filter((s) => s.bikes > 0 && distanceKm(plan.venuePoint, s) < 0.6)
       .sort((x, y) => distanceKm(plan.venuePoint, x) - distanceKm(plan.venuePoint, y))

@@ -11,7 +11,7 @@ const publicSans = Public_Sans({ variable: "--font-public-sans", subsets: ["lati
 const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
-  title: `${city.name} Pulse`,
+  title: city.appName,
   description: `What's happening in ${city.name} right now, and where it's busy`,
   appleWebApp: { capable: true, title: "Pulse", statusBarStyle: "black-translucent" },
   icons: { icon: "/icons/192.png", apple: "/icons/180.png" },

@@ -1,6 +1,7 @@
 import "server-only";
 import { city } from "@/cities";
 import { bostonServer } from "@/cities/boston/server";
+import { nycServer } from "@/cities/nyc/server";
 import type { Page } from "@/server/ingest/sources";
 import type { TransitProvider, Venue } from "@/server/transit/types";
 
@@ -13,7 +14,7 @@ export interface CityServer {
   transit: TransitProvider;
 }
 
-const SERVERS: Record<string, CityServer> = { boston: bostonServer };
+const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer };
 
 export const cityServer: CityServer = SERVERS[city.id];
 if (!cityServer) throw new Error(`No server settings for city "${city.id}"; add it to src/cities/server.ts`);

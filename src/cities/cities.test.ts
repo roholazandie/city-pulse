@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CITIES } from "@/cities";
 import { bostonServer } from "@/cities/boston/server";
+import { nycServer } from "@/cities/nyc/server";
 import type { CityServer } from "@/cities/server";
 import { cssVar, DEFAULT_THEME, themeCss } from "@/cities/theme";
 
 // Every city's settings must hang together; a new city gets these checks for free.
-const SERVERS: Record<string, CityServer> = { boston: bostonServer };
+const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer };
 
 const inside = (b: { west: number; south: number; east: number; north: number }, p: { lat: number; lon: number }) =>
   p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east;

@@ -118,7 +118,7 @@ export default function PulseApp() {
           <p className="mb-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">
             {pulse
               ? `Offline or the server didn't answer, so this is the last saved view (${ago(pulse.collectedAt)}). Tap refresh to try again.`
-              : `Couldn't load ${city.name} Pulse: ${error}. Check your connection and tap refresh.`}
+              : `Couldn't load ${city.appName}: ${error}. Check your connection and tap refresh.`}
           </p>
         )}
         {!pulse && !error && <Loading label={`Taking ${city.name}'s pulse…`} />}

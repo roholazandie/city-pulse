@@ -3,6 +3,7 @@ import type { City } from "@/cities/types";
 export const boston: City = {
   id: "boston",
   name: "Boston",
+  appName: "Boston Pulse",
   stateCode: "MA",
   state: "Massachusetts",
   tz: "America/New_York",

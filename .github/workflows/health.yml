@@ -8,8 +8,18 @@ on:
   workflow_dispatch:
 jobs:
   health:
+    strategy:
+      fail-fast: false
+      # One deployment per city. A city whose URL secret isn't set yet is skipped.
+      matrix:
+        include:
+          - { city: boston, url: COLLECT_URL }
+          - { city: nyc, url: NYC_COLLECT_URL }
     runs-on: ubuntu-latest
+    env:
+      URL: ${{ secrets[matrix.url] }}
     timeout-minutes: 3
     steps:
-      - run: |
-          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/health"
+      - if: env.URL != ''
+        run: |
+          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "$URL/api/health"

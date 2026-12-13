@@ -65,6 +65,13 @@ src/
   test/           test helpers and integration tests
 ```
 
+## Cities
+
+| City | Deployment | Transit | Bike share | Notes |
+|---|---|---|---|---|
+| Boston (`boston`) | boston-pulse.vercel.app | MBTA v3 API: vehicles with crowding, alerts with causes, schedules | Bluebikes | |
+| New York (`nyc`) | nyc-pulse.vercel.app | MTA GTFS-realtime subway feeds (no key), alerts JSON, optional Bus Time (`MTA_BUSTIME_KEY`) for bus crowding | Citi Bike | Subway trains report no crowding, so without Bus Time surges come from bikes and alerts. Departures for "Getting out" appear about an hour ahead (live feeds only). Bus-only event alerts have no location yet. |
+
 ## Adding a city
 
 Each deployment serves one city, chosen at build time with `NEXT_PUBLIC_CITY` (default

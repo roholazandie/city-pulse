@@ -1,5 +1,6 @@
 # Free alternative to Vercel Cron (Hobby plans only allow daily crons).
-# Set repo secrets COLLECT_URL (e.g. https://boston-pulse.vercel.app) and CRON_SECRET.
+# Set repo secrets CRON_SECRET (shared by every city's deployment) and each city's URL:
+# COLLECT_URL (https://boston-pulse.vercel.app), NYC_COLLECT_URL (https://nyc-pulse.vercel.app).
 name: collect
 on:
   schedule:
@@ -7,8 +8,18 @@ on:
   workflow_dispatch:
 jobs:
   collect:
+    strategy:
+      fail-fast: false
+      # One deployment per city. A city whose URL secret isn't set yet is skipped.
+      matrix:
+        include:
+          - { city: boston, url: COLLECT_URL }
+          - { city: nyc, url: NYC_COLLECT_URL }
     runs-on: ubuntu-latest
+    env:
+      URL: ${{ secrets[matrix.url] }}
     timeout-minutes: 3
     steps:
-      - run: |
-          curl -fsS --max-time 90 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/collect"
+      - if: env.URL != ''
+        run: |
+          curl -fsS --max-time 90 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "$URL/api/collect"

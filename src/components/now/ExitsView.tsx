@@ -76,7 +76,13 @@ function ExitMore({ exit: x }: { exit: ExitPlan }) {
           <p className="text-muted">
             Departures {time(result.ok.from)}–{time(result.ok.until)}
           </p>
-          {result.ok.stations.map((st, i) => (
+          {!result.ok.stations && (
+            <p className="text-muted">
+              Live departures appear about an hour before it lets out. Lines at each station:{" "}
+              {[x.main, ...x.alternatives].map((st) => `${st.name} (${st.lines})`).join(", ")}.
+            </p>
+          )}
+          {result.ok.stations?.map((st, i) => (
             <div key={st.station} className="grid gap-1">
               <p className="font-medium">
                 {st.station}
@@ -88,7 +94,10 @@ function ExitMore({ exit: x }: { exit: ExitPlan }) {
               {st.routes.length === 0 && <p className="text-muted">No departures scheduled then.</p>}
               {st.routes.map((r) => (
                 <p key={`${r.name}|${r.headsign}`} className="flex items-center gap-2">
-                  <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ background: `#${r.color}` }}>
+                  <span
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold"
+                    style={{ background: `#${r.color}`, color: `#${r.textColor ?? "FFFFFF"}` }}
+                  >
                     {r.name}
                   </span>
                   <span className="min-w-0 truncate text-muted">to {r.headsign}</span>

@@ -4,7 +4,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${city.name} Pulse`,
+    name: city.appName,
     short_name: "Pulse",
     description: `What's happening in ${city.name} right now, and where it's busy`,
     start_url: "/",

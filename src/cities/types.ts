@@ -37,8 +37,10 @@ export interface Theme {
 export interface City {
   /** Short id, used in the user agent and when picking a city: "boston". */
   id: string;
-  /** "Boston". The app is called "<name> Pulse". */
+  /** "Boston": used in prose ("Today in Boston") and the header. */
   name: string;
+  /** "Boston Pulse": the installed app's name and page title. */
+  appName: string;
   /** Two-letter state, for map queries: "MA". */
   stateCode: string;
   state: string;

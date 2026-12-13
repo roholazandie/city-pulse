@@ -36,6 +36,8 @@ export interface TransitOption {
   name: string;
   /** Hex color without '#'. */
   color: string;
+  /** Text on that color, when white won't read (NYC's yellow N/Q/R/W). */
+  textColor?: string;
   fromStop: string;
   toStop: string;
   walkToStopMin: number;
@@ -65,6 +67,7 @@ export interface RouteDepartures {
   name: string;
   /** Hex color without '#'. */
   color: string;
+  textColor?: string;
   headsign: string;
   times: string[];
 }
@@ -78,8 +81,11 @@ export interface TransitProvider {
   fetchStopCoords(ids: string[]): Promise<Map<string, Point>>;
   /** Single-seat rides from `from` to `to` using live departures. */
   directions(from: Point, to: Point): Promise<Directions>;
-  /** Scheduled departures from each station between two times, keyed by station id. */
-  departures(stations: Station[], from: Date, until: Date): Promise<Map<string, RouteDepartures[]>>;
+  /**
+   * Departures from each station between two times, keyed by station id. Null when the
+   * agency can't tell that far ahead yet (live-only feeds cover about the next hour).
+   */
+  departures(stations: Station[], from: Date, until: Date): Promise<Map<string, RouteDepartures[]> | null>;
 }
 
 /** A venue big enough to jam its station when a show lets out. */

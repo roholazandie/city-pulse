@@ -79,7 +79,7 @@ export async function reportProblems(db: Db, problems: Problem[], now = new Date
   for (const p of problems) {
     for (const sub of subs) {
       const ok = await sendOnce(db, `health:${p.code}:${today}:${subscriptionKey(sub.endpoint)}`, sub, {
-        title: `${city.name} Pulse needs attention`,
+        title: `${city.appName} needs attention`,
         body: p.message,
         url: "/",
         tag: `health:${p.code}`,

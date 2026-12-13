@@ -28,15 +28,15 @@ export function GetThere({ from, to }: { from: { lat: number; lon: number }; to:
       {result && "error" in result && <p className="text-muted">Couldn&apos;t get departures: {result.error}</p>}
       {result && "ok" in result && (
         <>
-          {result.ok.options.length === 0 && <p className="text-muted">No direct T or bus in the next 45 minutes.</p>}
+          {result.ok.options.length === 0 && <p className="text-muted">No single-seat ride in the next 45 minutes.</p>}
           {result.ok.options.map((o) => {
             const leave = minutesUntil(o.leaveAt);
             return (
               <div key={o.route} className="grid gap-0.5">
                 <div className="flex items-center gap-2">
                   <span
-                    className="rounded-md px-1.5 py-0.5 text-[11px] font-bold text-white"
-                    style={{ background: `#${o.color}` }}
+                    className="rounded-md px-1.5 py-0.5 text-[11px] font-bold"
+                    style={{ background: `#${o.color}`, color: `#${o.textColor ?? "FFFFFF"}` }}
                   >
                     {o.name}
                   </span>

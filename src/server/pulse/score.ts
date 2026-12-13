@@ -88,7 +88,7 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
     if (c.capacity >= 30 && fill != null && fill >= 0.85) {
       kind = "busy";
       score = 1 + (fill - 0.85) * 10;
-      reasons.push(`Bike docks ${pct(fill)} full across ${c.stations} stations`);
+      reasons.push(`Bike docks ${pct(fill)} full across ${c.stations} ${c.stations === 1 ? "station" : "stations"}`);
     }
     if (c.load >= 4) {
       kind ??= "crowding";

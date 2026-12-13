@@ -76,7 +76,7 @@ export default function Alerts({ here, open }: { here: Here; open: boolean }) {
   const enable = () =>
     run(async () => {
       if ((await Notification.requestPermission()) !== "granted") {
-        setNote(`Notifications are blocked. Allow them for ${city.name} Pulse in Settings → Notifications.`);
+        setNote(`Notifications are blocked. Allow them for ${city.appName} in Settings → Notifications.`);
         return;
       }
       const { publicKey } = await getJson<{ publicKey: string }>("/api/push");

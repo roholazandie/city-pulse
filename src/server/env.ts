@@ -22,6 +22,8 @@ export const env = {
     return Number.isInteger(n) && n >= 1 && n <= 14 ? n : 7;
   },
   mbtaKey: () => read("MBTA_API_KEY"),
+  /** NYC: MTA Bus Time key (register.developer.obanyc.com), for bus positions and crowding. Optional. */
+  mtaBusTimeKey: () => read("MTA_BUSTIME_KEY"),
   tomtomKey: () => read("TOMTOM_API_KEY"),
   ticketmasterKey: () => read("TICKETMASTER_API_KEY"),
   vapidPublicKey: () => read("VAPID_PUBLIC_KEY"),
