@@ -29,7 +29,9 @@ const event = (over: Partial<PulseEvent> = {}): PulseEvent => ({
 test("finds the venue by name, or by standing right next to it", () => {
   assert.equal(venueFor(event())?.name, "TD Garden");
   assert.equal(venueFor(event({ venue: "Fenway Park - Gate A" }))?.name, "Fenway Park");
-  assert.equal(venueFor(event({ venue: "The Garden arena", lat: 42.3661, lon: -71.0622 }))?.name, "TD Garden");
+  assert.equal(venueFor(event({ venue: null, lat: 42.3661, lon: -71.0622 }))?.name, "TD Garden");
+  // A named hall next door isn't the arena.
+  assert.equal(venueFor(event({ venue: "New England Conservatory - Brown Hall", lat: 42.3412, lon: -71.0849 })), null);
   assert.equal(venueFor(event({ venue: "Wally's Cafe", lat: 42.343, lon: -71.08 })), null);
 });
 
@@ -39,6 +41,19 @@ test("estimates the end from the kind of event when none is listed", () => {
     endsAt: new Date("2026-12-12T03:00:00.000Z"),
     estimated: false,
   });
+});
+
+test("a listed end days away is a run's last date, not tonight's end", () => {
+  assert.deepEqual(estimateEnd(event({ category: "theater", end: "2026-12-14T04:59:00.000Z" })), {
+    endsAt: new Date("2026-12-12T03:00:00.000Z"),
+    estimated: true,
+  });
+});
+
+test("tomorrow's matinee doesn't show up late tonight", () => {
+  const matinee = event({ start: "2026-12-12T18:00:00.000Z" }); // 1 PM Saturday
+  assert.equal(findExits([matinee], new Date("2026-12-12T04:00:00Z")).length, 0, "11 PM Friday");
+  assert.equal(findExits([matinee], new Date("2026-12-12T14:00:00Z")).length, 1, "9 AM Saturday");
 });
 
 test("advice appears the afternoon before and disappears once the station clears", () => {

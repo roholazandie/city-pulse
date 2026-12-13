@@ -88,7 +88,8 @@ export const VENUES: Venue[] = [
 
 // Venue coordinates from the listings are approximate; this close counts as the same place.
 const SAME_PLACE_KM = 0.15;
-// Shows how long ahead the advice appears: tonight's game shows up in the afternoon.
+// How far ahead the advice appears: tonight's game shows up in the afternoon. Only
+// today's shows (Boston date), so tomorrow's matinee doesn't appear at midnight.
 const LOOKAHEAD_H = 10;
 // Typical length when a listing gives no end time.
 const TYPICAL_HOURS: Record<string, number> = { sports: 2.75, music: 3, theater: 2.5, comedy: 2 };
@@ -118,20 +119,24 @@ export interface ExitPlan {
   busyNow: boolean;
 }
 
-/** The big venue an event is at, by name or by being right next to it. */
+/**
+ * The big venue an event is at, by name. Only a listing with no venue name is matched by
+ * position: halls next door to an arena (NEC, the Huntington) aren't the arena.
+ */
 export function venueFor(e: Pick<PulseEvent, "venue" | "name" | "lat" | "lon">): Venue | null {
-  return (
-    VENUES.find((v) => (e.venue && v.match.test(e.venue)) || v.match.test(e.name)) ??
-    (e.lat != null && e.lon != null
-      ? (VENUES.find((v) => distanceKm(v, { lat: e.lat!, lon: e.lon! }) < SAME_PLACE_KM) ?? null)
-      : null)
-  );
+  const byName = VENUES.find((v) => (e.venue && v.match.test(e.venue)) || v.match.test(e.name));
+  if (byName || e.venue || e.lat == null || e.lon == null) return byName ?? null;
+  return VENUES.find((v) => distanceKm(v, { lat: e.lat!, lon: e.lon! }) < SAME_PLACE_KM) ?? null;
 }
+
+// A listed end further out than this is a run's last date, not when tonight's show lets out.
+const MAX_LISTED_HOURS = 6;
 
 /** When it lets out: the listed end, or a typical length for its kind. */
 export function estimateEnd(e: Pick<PulseEvent, "start" | "end" | "category">): { endsAt: Date; estimated: boolean } {
   const start = Date.parse(e.start);
-  if (e.end && Date.parse(e.end) > start) return { endsAt: new Date(e.end), estimated: false };
+  const end = e.end ? Date.parse(e.end) : NaN;
+  if (end > start && end - start <= MAX_LISTED_HOURS * 3600_000) return { endsAt: new Date(end), estimated: false };
   const hours = TYPICAL_HOURS[e.category ?? ""] ?? DEFAULT_HOURS;
   return { endsAt: new Date(start + hours * 3600_000), estimated: true };
 }
@@ -147,7 +152,9 @@ export function findExits(events: PulseEvent[], now: Date, surges: Surge[] = [])
     if (!venue) continue;
     const { endsAt, estimated } = estimateEnd(e);
     const clearsAt = new Date(endsAt.getTime() + venue.crushMin * 60_000);
-    if (clearsAt <= now || Date.parse(e.start) > now.getTime() + LOOKAHEAD_H * 3600_000) continue;
+    const start = new Date(e.start);
+    if (clearsAt <= now || start.getTime() > now.getTime() + LOOKAHEAD_H * 3600_000) continue;
+    if (start > now && localDate(start) !== localDate(now)) continue;
     const plan: ExitPlan = {
       eventId: e.id,
       eventName: e.name,
