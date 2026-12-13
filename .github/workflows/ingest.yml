@@ -11,9 +11,15 @@ on:
   workflow_dispatch:
     inputs:
       fresh:
-        description: "Re-read today's pages even if they look unchanged"
-        type: boolean
-        default: false
+        description: "Re-read pages even if they look unchanged"
+        type: choice
+        options: [no, today, all]
+        default: "no"
+      city:
+        description: "Which city (manual runs)"
+        type: choice
+        options: [all, boston, nyc, milan]
+        default: all
 jobs:
   ingest:
     strategy:
@@ -27,7 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      # A scheduled run only updates the cities whose morning it is; a manual run updates all.
-      - if: github.event_name != 'schedule' || github.event.schedule == matrix.cron
+      # A scheduled run only updates the cities whose morning it is; a manual run updates the
+      # chosen city, or all of them.
+      - if: >-
+          (github.event_name == 'schedule' && github.event.schedule == matrix.cron) ||
+          (github.event_name != 'schedule' && (inputs.city == 'all' || inputs.city == matrix.city))
         run: |
-          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/ingest?city=${{ matrix.city }}${{ inputs.fresh && '&fresh=1' || '' }}"
+          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/ingest?city=${{ matrix.city }}${{ inputs.fresh == 'today' && '&fresh' || inputs.fresh == 'all' && '&fresh=all' || '' }}"

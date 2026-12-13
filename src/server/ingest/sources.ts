@@ -50,7 +50,7 @@ async function readLocalist(page: Page): Promise<PageContent> {
     }
     if (n >= (json.page?.total ?? 1)) break;
   }
-  return { text: lines.join("\n"), links: [] };
+  return recordsContent(lines);
 }
 
 /** Bibliocommons public library calendars: one line per program, with its branch. */
@@ -73,13 +73,38 @@ async function readBibliocommons(page: Page): Promise<PageContent> {
       (d.description ?? "").replace(/<[^>]+>/g, " ").slice(0, 160),
     ]);
   });
-  return { text: lines.join("\n"), links: [] };
+  return recordsContent(lines);
 }
 
 export interface PageContent {
   text: string;
   /** Targets for `[L<n>]` link ids in `text`. */
   links: string[];
+  /**
+   * For structured records (one event per line): each link's event title, so an event the
+   * model returned without a link can be matched back to its record.
+   */
+  titles?: (string | null)[];
+}
+
+/**
+ * Structured lines ("title | start | … | https://…") as page content, with each URL swapped
+ * for a short link id like [L3], the same as page text. The model copies ids reliably but
+ * often drops long URLs from records.
+ */
+export function recordsContent(lines: string[]): PageContent {
+  const links: string[] = [];
+  const titles: (string | null)[] = [];
+  const text = lines
+    .map((line) => {
+      const title = line.split(" | ")[0]?.trim() || null;
+      return line.replace(/https?:\/\/[^\s|]+/g, (url) => {
+        titles.push(title);
+        return `[L${links.push(url) - 1}]`;
+      });
+    })
+    .join("\n");
+  return { text, links, titles };
 }
 
 /** Fetches a page and returns what the model should read: JSON-LD records when the site has them, else page text. */
@@ -94,7 +119,7 @@ export async function readPage(page: Page): Promise<PageContent> {
   if (!res.ok) throw new Error(`${page.source} ${res.status}`);
   const html = await res.text();
   const records = jsonLdEvents(html);
-  return records.length >= 3 ? { text: records.join("\n"), links: [] } : htmlToText(html, page.url);
+  return records.length >= 3 ? recordsContent(records) : htmlToText(html, page.url);
 }
 
 /** Ticketmaster's API, flattened to the same line format. Optional: needs TICKETMASTER_API_KEY. */
@@ -124,12 +149,10 @@ export async function readTicketmaster(): Promise<PageContent | null> {
     dates?: { start?: { dateTime?: string; localDate?: string } };
     _embedded?: { venues?: { name?: string; address?: { line1?: string } }[] };
   };
-  const text = ((json._embedded?.events ?? []) as TmEvent[])
-    .map((e) => {
-      const venue = e._embedded?.venues?.[0];
-      const start = e.dates?.start;
-      return [e.name, start?.dateTime ?? start?.localDate, venue?.name, venue?.address?.line1, e.url].join(" | ");
-    })
-    .join("\n");
-  return { text, links: [] };
+  const lines = ((json._embedded?.events ?? []) as TmEvent[]).map((e) => {
+    const venue = e._embedded?.venues?.[0];
+    const start = e.dates?.start;
+    return [e.name, start?.dateTime ?? start?.localDate, venue?.name, venue?.address?.line1, e.url].join(" | ");
+  });
+  return recordsContent(lines);
 }

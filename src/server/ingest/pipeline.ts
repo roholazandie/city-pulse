@@ -86,6 +86,20 @@ export function gate(limit: number) {
 }
 
 /**
+ * The event's own link: a link id the model gave ([L12] → its URL), a full URL, or (for
+ * structured records, when the model gave none) the link of the record with that title.
+ */
+export function resolveLink(url: string | null, title: string, content: PageContent): string | null {
+  const id = url?.match(/^\[?L(\d+)\]?$/)?.[1];
+  if (id) return content.links[Number(id)] ?? null;
+  if (url && /^https?:\/\//.test(url)) return url;
+  if (!content.titles) return null;
+  const want = titleTokens(title);
+  const i = content.titles.findIndex((t) => t != null && similar(titleTokens(t), want));
+  return i >= 0 ? content.links[i] : null;
+}
+
+/**
  * A stable id for a new event: its local date, start time and title words. The time keeps a
  * matinee and an evening show of the same title apart.
  */
@@ -116,7 +130,7 @@ async function extractPage(
   page: Page,
   content: PageContent,
   isToday: boolean,
-  fresh: boolean,
+  fresh: Fresh,
   run: <T>(fn: () => Promise<T>) => Promise<T>,
   usage: Usage,
 ): Promise<{ events: ExtractedEvent[]; extracted: number; cached: boolean }> {
@@ -131,18 +145,14 @@ async function extractPage(
     [page.url],
   );
   const unchanged = prev && (!isToday || prev.hash === hash || nearlySame(prev.links, linkSet));
-  if (unchanged && !(fresh && isToday)) return { events: prev.events, extracted: 0, cached: true };
+  const reread = fresh === "all" || (fresh === "today" && isToday);
+  if (unchanged && !reread) return { events: prev.events, extracted: 0, cached: true };
 
   const parts = chunk(content.text, CHUNK_CHARS);
   const results = await Promise.all(
     parts.map((part) => run(() => extractEvents(page.source, page.url, page.dates, part, usage))),
   );
-  const resolve = (url: string | null) => {
-    const id = url?.match(/^\[?L(\d+)\]?$/)?.[1];
-    if (id) return content.links[Number(id)] ?? null;
-    return url && /^https?:\/\//.test(url) ? url : null;
-  };
-  const found = results.flat().map((e) => ({ ...e, url: resolve(e.url) }));
+  const found = results.flat().map((e) => ({ ...e, url: resolveLink(e.url, e.title, content) }));
 
   // Keep what earlier runs found on this page too: one pass can miss listings that another
   // catches. Only for the dates this page still covers, so fixed-URL feeds don't pile up
@@ -169,8 +179,13 @@ async function extractPage(
   return { events, extracted: found.length, cached: false };
 }
 
-/** `fresh` re-reads today's pages even when they look unchanged, e.g. to check extraction quality. */
-export async function ingestEvents({ fresh = false } = {}): Promise<IngestSummary> {
+/**
+ * Re-reading pages that look unchanged: "today" for today's pages (e.g. to check extraction
+ * quality), "all" for every page (e.g. after an extraction fix).
+ */
+export type Fresh = false | "today" | "all";
+
+export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<IngestSummary> {
   const db = await getDb();
   const now = new Date();
   const days = env.eventsDays();

@@ -42,7 +42,7 @@ const ExtractedEvent = z.object({
   venue: z.string().nullable(),
   address: z.string().nullable(),
   neighborhood: z.string().nullable().describe("Neighborhood or nearby town, as locals name it"),
-  url: z.string().nullable().describe("The event's own link: a link id like L12 from the listing, or a full URL from a record"),
+  url: z.string().nullable().describe("The event's own link: a link id like L12"),
   price: z.enum(["free", "paid", "unknown"]),
   category: z.enum(CATEGORIES),
   interest: z.number().describe("1-10"),
@@ -60,7 +60,7 @@ Return every distinct event that takes place, or is ongoing, on one of the reque
 - Times are ${currentCity().tz}; always include the UTC offset. Neighborhoods are named as locals do (e.g. ${currentCity().neighborhoodExamples}). For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
 - Listings may be in another language. Keep each title exactly as listed, in its original language, so it matches tickets and signs; write \`why\` in English.
 - Skip navigation, ads, sponsored roundups and listicle articles ("20 festive bars to visit"), online-only events, and anything outside the requested dates.
-- Links in page text appear as [L12]; give the id of the event's own page link (not a venue or ticket site link if the listing has its own page). Never invent URLs.
+- Links appear as [L12], in page text and in records; give the id of the event's own page link: not a venue, location, category or search page, and not a ticket site when the listing has its own page. Never invent URLs.
 - interest is 1-10 for a curious local adult deciding what to do today. Reserve 8+ for genuinely notable things: big-name performers, one-off or annual events, unusual experiences. Routine recurring classes, trivia nights, store sales and open-every-day attractions are 1-3: leave out anything you'd score below 4.
 - If nothing qualifies, return an empty list.`;
 

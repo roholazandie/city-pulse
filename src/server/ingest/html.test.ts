@@ -43,3 +43,14 @@ test("malformed numeric entities are left as text instead of failing the page", 
   const { text } = htmlToText("<p>A &#99999999; B &#x110000; C &#65; D &#xD800;</p>", "https://x.example/");
   assert.equal(text, "A &#99999999; B &#x110000; C A D &#xD800;");
 });
+
+test("structured records get short link ids, remembered with their titles", async () => {
+  const { recordsContent } = await import("@/server/ingest/sources");
+  const c = recordsContent([
+    "Noemi in Milano | 2026-12-14T21:00:00+01:00 | | Teatro Arcimboldi | | https://allevents.in/milano/noemi/1001 | price 45 | ",
+    "Mercatino | 2026-12-14 | | Navigli | | | | ",
+  ]);
+  assert.equal(c.text.split("\n")[0], "Noemi in Milano | 2026-12-14T21:00:00+01:00 | | Teatro Arcimboldi | | [L0] | price 45 | ");
+  assert.deepEqual(c.links, ["https://allevents.in/milano/noemi/1001"]);
+  assert.deepEqual(c.titles, ["Noemi in Milano"]);
+});

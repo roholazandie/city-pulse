@@ -9,7 +9,9 @@ export const maxDuration = 300;
 async function handleGet(request: Request) {
   const denied = requireCron(request);
   if (denied) return denied;
-  const fresh = new URL(request.url).searchParams.has("fresh");
+  // ?fresh re-reads today's pages even if unchanged; ?fresh=all re-reads every page.
+  const param = new URL(request.url).searchParams.get("fresh");
+  const fresh = param === "all" ? "all" : param !== null ? "today" : false;
   try {
     const summary = await ingestEvents({ fresh });
     const digests = await notifyDigest(await getDb()).catch((err) => {
