@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { fetchDirections } from "@/client/api";
 import { minutesUntil, time } from "@/client/format";
+import { useCity } from "@/client/cityStore";
 import { transitUrl } from "@/client/maps";
 import type { Directions } from "@/server/transit/types";
 
 /** Live single-seat T and bus options from where you are, with a Maps fallback for anything more complex. */
 export function GetThere({ from, to }: { from: { lat: number; lon: number }; to: { lat: number; lon: number } }) {
+  const live = useCity().transit.data === "live";
   const [result, setResult] = useState<{ ok: Directions } | { error: string } | null>(null);
   useEffect(() => {
     let live = true;
@@ -24,7 +26,7 @@ export function GetThere({ from, to }: { from: { lat: number; lon: number }; to:
 
   return (
     <div className="grid gap-2.5 rounded-xl bg-surface-2 p-3 text-[13px]">
-      {!result && <p className="text-muted">Checking live departures…</p>}
+      {!result && <p className="text-muted">{live ? "Checking live departures…" : "Checking the timetable…"}</p>}
       {result && "error" in result && <p className="text-muted">Couldn&apos;t get departures: {result.error}</p>}
       {result && "ok" in result && (
         <>

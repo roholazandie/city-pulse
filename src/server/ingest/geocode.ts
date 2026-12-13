@@ -39,7 +39,7 @@ async function nominatim(q: string): Promise<Point | null> {
     q,
     format: "jsonv2",
     limit: "1",
-    countrycodes: "us",
+    countrycodes: currentCity().country.toLowerCase(),
     viewbox: `${b.west},${b.north},${b.east},${b.south}`,
     bounded: "1",
   });

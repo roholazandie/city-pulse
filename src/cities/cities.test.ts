@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CITIES } from "@/cities";
 import { bostonServer } from "@/cities/boston/server";
+import { milanServer } from "@/cities/milan/server";
 import { nycServer } from "@/cities/nyc/server";
 import type { CityServer } from "@/cities/server";
 import { cssVar, DEFAULT_THEME, themeCss } from "@/cities/theme";
 
 // Every city's settings must hang together; a new city gets these checks for free.
-const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer };
+const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer, milan: milanServer };
 
 const inside = (b: { west: number; south: number; east: number; north: number }, p: { lat: number; lon: number }) =>
   p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east;
@@ -19,8 +20,9 @@ for (const [id, c] of Object.entries(CITIES)) {
     assert.ok(inside(c.bbox, c.center), "center is inside the bounding box");
     assert.ok(c.places.length > 0);
     for (const [name, lat, lon] of c.places) assert.ok(inside(c.bbox, { lat, lon }), `${name} is inside the bounding box`);
-    assert.match(c.weatherGrid, /^[A-Z]{3}\/\d+,\d+$/, "NWS grid looks like OFFICE/x,y");
-    assert.match(c.bikeShare.gbfs, /^https:\/\/.+\/en$/);
+    if (c.weather.provider === "nws") assert.match(c.weather.grid, /^[A-Z]{3}\/\d+,\d+$/, "NWS grid looks like OFFICE/x,y");
+    assert.match(c.bikeShare.gbfs, /^https:\/\/\S+[^/]$/, "GBFS base URL without a trailing slash");
+    assert.match(c.country, /^[A-Z]{2}$/);
     assert.ok(c.towns.every((t) => t === t.toLowerCase()), "towns are lowercase");
     const t = c.theme ?? DEFAULT_THEME;
     for (const p of [t.light, t.dark])

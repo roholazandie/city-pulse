@@ -3,8 +3,9 @@ import type { City } from "@/cities/types";
 export const nyc: City = {
   id: "nyc",
   name: "New York City",
-  stateCode: "NY",
+  country: "US",
   state: "New York",
+  mapsRegion: "NY",
   tz: "America/New_York",
   center: { lat: 40.7549, lon: -73.984 },
   // The five boroughs plus the Hudson waterfront (Citi Bike runs in Jersey City and Hoboken).
@@ -12,9 +13,9 @@ export const nyc: City = {
   region: "New York City (Manhattan, Brooklyn, Queens, the Bronx, Staten Island) and the Jersey City/Hoboken waterfront",
   neighborhoodExamples: "Williamsburg, Upper West Side",
   towns: ["new york", "new york city", "nyc", "manhattan", "brooklyn", "queens", "bronx", "the bronx", "staten island", "jersey city", "hoboken"],
-  weatherGrid: "OKX/34,44",
+  weather: { provider: "nws", grid: "OKX/34,44" },
   bikeShare: { name: "Citi Bike", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bkn/en" },
-  transit: { agency: "MTA", nickname: "the subway" },
+  transit: { agency: "MTA", nickname: "the subway", data: "live", alerts: true },
   database: "pulse_nyc",
   // Subway signage black and white, the A/C/E blue as the accent, and line colors for surge
   // kinds (B/D/F/M orange, 1/2/3 red, 7 purple, A/C/E blue, shuttle gray).

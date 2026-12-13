@@ -2,6 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CITIES, currentCity, DEFAULT_CITY, isCityId, setCityResolver, type City } from "@/cities";
 import { bostonServer } from "@/cities/boston/server";
+import { milanServer } from "@/cities/milan/server";
 import { nycServer } from "@/cities/nyc/server";
 import type { Page } from "@/server/ingest/sources";
 import type { TransitProvider, Venue } from "@/server/transit/types";
@@ -15,7 +16,7 @@ export interface CityServer {
   transit: TransitProvider;
 }
 
-const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer };
+const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer, milan: milanServer };
 
 for (const id of Object.keys(CITIES)) {
   if (!SERVERS[id]) throw new Error(`No server settings for city "${id}"; add it to src/cities/server.ts`);

@@ -10,7 +10,7 @@
     "collect:loop": "tsx scripts/collect-loop.ts",
     "predev": "node scripts/copy-maplibre.mjs",
     "prebuild": "node scripts/copy-maplibre.mjs",
-    "test": "NODE_OPTIONS=--conditions=react-server tsx --test \"src/**/*.test.ts\""
+    "test": "NODE_OPTIONS=--conditions=react-server tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

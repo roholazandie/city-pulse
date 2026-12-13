@@ -1,10 +1,13 @@
-# Gathers event listings and runs the LLM extraction + curation once a day (7 AM Eastern, 12:00 UTC).
+# Gathers event listings and runs the LLM extraction + curation once a day per city, early in
+# that city's morning (the morning digest goes out right after): 7 AM Eastern for Boston and
+# New York (12:00 UTC), 6 AM in Milan (05:00 UTC).
 # Run it by hand from the Actions tab ("Run workflow") for an extra refresh.
 # Uses the same COLLECT_URL and CRON_SECRET repo secrets as collect.yml.
 name: ingest-events
 on:
   schedule:
     - cron: "0 12 * * *"
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       fresh:
@@ -17,9 +20,14 @@ jobs:
       fail-fast: false
       # One app serves every city; each runs as its own job (?city=).
       matrix:
-        city: [boston, nyc]
+        include:
+          - { city: boston, cron: "0 12 * * *" }
+          - { city: nyc, cron: "0 12 * * *" }
+          - { city: milan, cron: "0 5 * * *" }
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - run: |
+      # A scheduled run only updates the cities whose morning it is; a manual run updates all.
+      - if: github.event_name != 'schedule' || github.event.schedule == matrix.cron
+        run: |
           curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/ingest?city=${{ matrix.city }}${{ inputs.fresh && '&fresh=1' || '' }}"

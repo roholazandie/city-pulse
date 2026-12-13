@@ -39,9 +39,12 @@ export interface City {
   id: string;
   /** "Boston": used in prose ("Today in Boston"), the header and the city picker. */
   name: string;
-  /** Two-letter state, for map queries: "MA". */
-  stateCode: string;
+  /** ISO country code: "US", "IT". */
+  country: string;
+  /** State or region, for web searches: "Massachusetts", "Lombardy". */
   state: string;
+  /** Added after a neighborhood in map searches: "MA" → "Back Bay, MA"; "Milano, Italy". */
+  mapsRegion: string;
   /** IANA time zone; all "local" dates, slots and times use it. */
   tz: string;
   /** Where the map opens and the center for nearby-event searches. */
@@ -56,11 +59,14 @@ export interface City {
   places: [name: string, lat: number, lon: number][];
   /** Town names that, alone, are too vague to place a venue ("Boston", "Cambridge"). */
   towns: string[];
-  /** National Weather Service forecast grid: office and x,y (from api.weather.gov/points/<lat>,<lon>). */
-  weatherGrid: string;
+  /**
+   * Where the forecast comes from: the US National Weather Service (its grid: office and x,y,
+   * from api.weather.gov/points/<lat>,<lon>), or Open-Meteo anywhere else (at the center).
+   */
+  weather: { provider: "nws"; grid: string } | { provider: "open-meteo"; unit: "celsius" | "fahrenheit" };
   bikeShare: {
     name: string;
-    /** GBFS v1.1 base URL (…/en), serving station_information.json and station_status.json. */
+    /** GBFS base URL, serving station_information.json and station_status.json. */
     gbfs: string;
   };
   transit: {
@@ -68,6 +74,10 @@ export interface City {
     agency: string;
     /** How riders call the subway in prose: "the T". */
     nickname: string;
+    /** "live": realtime departures; "schedule": a published timetable only. */
+    data: "live" | "schedule";
+    /** Whether the agency publishes service alerts (detours, delays) we read. */
+    alerts: boolean;
   };
   /**
    * The Postgres database holding this city's data, on the same server as DATABASE_URL.

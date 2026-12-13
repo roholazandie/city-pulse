@@ -58,6 +58,7 @@ The input is text from one listing page (or structured records from one). Page l
 
 Return every distinct event that takes place, or is ongoing, on one of the requested dates in ${currentCity().region}. Rules:
 - Times are ${currentCity().tz}; always include the UTC offset. Neighborhoods are named as locals do (e.g. ${currentCity().neighborhoodExamples}). For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
+- Listings may be in another language. Keep each title exactly as listed, in its original language, so it matches tickets and signs; write \`why\` in English.
 - Skip navigation, ads, sponsored roundups and listicle articles ("20 festive bars to visit"), online-only events, and anything outside the requested dates.
 - Links in page text appear as [L12]; give the id of the event's own page link (not a venue or ticket site link if the listing has its own page). Never invent URLs.
 - interest is 1-10 for a curious local adult deciding what to do today. Reserve 8+ for genuinely notable things: big-name performers, one-off or annual events, unusual experiences. Routine recurring classes, trivia nights, store sales and open-every-day attractions are 1-3: leave out anything you'd score below 4.
@@ -76,7 +77,7 @@ export type Curation = z.infer<typeof Curation>;
 const CURATE_SYSTEM = () => `You are the editor of a personal ${currentCity().name} events feed. You get one day's events gathered from several listing sites, each with an id, start time, venue, category, price, how many independent sources list it, and a first-pass interest score.
 
 1. Find duplicates: entries that describe the same real-world event (same thing, compatible time and venue) even when titles differ. Keep the most complete entry.
-2. Pick up to 5 of the day's best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip anything well outside the ${currentCity().name} area (more than about 15 miles from downtown). Mix categories rather than picking five of one kind. When the reader's taste is given, lean toward what they liked and away from what they disliked, without picking only near-copies of past likes. Each why is one sentence for the reader saying concretely what makes it worth going; refer to the day correctly relative to "Now" ("tonight", "tomorrow", or the weekday), and don't mention scores, source counts or listing sites.`;
+2. Pick up to 5 of the day's best events, best first. Favor things that are genuinely notable or rare, corroborated by several sources, and suited to the weather. Skip anything well outside the ${currentCity().name} area (more than about 15 miles from downtown). Mix categories rather than picking five of one kind. When the reader's taste is given, lean toward what they liked and away from what they disliked, without picking only near-copies of past likes. Each why is one sentence in English for the reader saying concretely what makes it worth going; refer to the day correctly relative to "Now" ("tonight", "tomorrow", or the weekday), and don't mention scores, source counts or listing sites.`;
 
 const VenueAddresses = z.object({
   venues: z.array(z.object({ id: z.number(), address: z.string().nullable() })),
@@ -154,7 +155,7 @@ export async function investigateSurge(question: string, usage: Usage, maxSearch
           type: "web_search_20250305",
           name: "web_search",
           max_uses: maxSearches,
-          user_location: { type: "approximate", city: currentCity().name, region: currentCity().state, country: "US", timezone: currentCity().tz },
+          user_location: { type: "approximate", city: currentCity().name, region: currentCity().state, country: currentCity().country, timezone: currentCity().tz },
         },
       ],
     });

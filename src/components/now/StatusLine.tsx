@@ -16,7 +16,7 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
   const learning = pulse.history.days < BASELINE_DAYS;
   const parts = [
     weather && `${weather.temperature}° ${weather.short.toLowerCase()}`,
-    pulse.city && `${pulse.city.trafficAlerts} traffic delays`,
+    pulse.city && city.transit.alerts && `${pulse.city.trafficAlerts} traffic delays`,
     pulse.city?.roadJams != null && `${pulse.city.roadJams} road jams`,
     `updated ${ago(pulse.collectedAt)}`,
   ].filter(Boolean);
@@ -34,7 +34,7 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
       {open && (
         <div className="mt-2 grid gap-3 rounded-2xl bg-surface-2 p-4 text-muted">
           {weather && <p>{weather.detail}</p>}
-          {pulse.city && (
+          {pulse.city && city.transit.alerts && (
             <p>
               The {city.transit.agency} reports {pulse.city.trafficAlerts} {pulse.city.trafficAlerts === 1 ? "delay" : "delays"} caused by
               traffic. Across all its delay alerts, riders are losing about {pulse.city.delayMinutes} minutes
@@ -55,7 +55,7 @@ export function StatusLine({ pulse, here }: { pulse: Pulse; here: Here }) {
               <p>
                 Learning {city.name}&apos;s rhythm: day {Math.max(1, pulse.history.days)} of {BASELINE_DAYS} (
                 {pulse.history.collections.toLocaleString()} snapshots). Until each neighborhood has a few days of
-                history, only obvious hotspots and {city.transit.agency} event alerts show up.
+                history, only obvious hotspots{city.transit.alerts ? ` and ${city.transit.agency} event alerts` : ""} show up.
               </p>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
                 <div

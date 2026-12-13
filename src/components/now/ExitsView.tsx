@@ -75,7 +75,7 @@ function ExitMore({ exit: x }: { exit: ExitPlan }) {
       {result && "ok" in result && (
         <>
           <p className="text-muted">
-            Departures {time(result.ok.from)}–{time(result.ok.until)}
+            {city.transit.data === "live" ? "Departures" : "Scheduled departures"} {time(result.ok.from)}–{time(result.ok.until)}
           </p>
           {!result.ok.stations && (
             <p className="text-muted">

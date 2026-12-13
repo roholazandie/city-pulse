@@ -1,4 +1,5 @@
 import { boston } from "@/cities/boston/city";
+import { milan } from "@/cities/milan/city";
 import { nyc } from "@/cities/nyc/city";
 import type { City } from "@/cities/types";
 
@@ -11,7 +12,7 @@ export const APP = {
 };
 
 /** Every city the app knows, in picker order. Add a city's folder, then list it here and in server.ts. */
-export const CITIES: Record<string, City> = { boston, nyc };
+export const CITIES: Record<string, City> = { boston, nyc, milan };
 export const CITY_LIST: City[] = Object.values(CITIES);
 export const DEFAULT_CITY = "boston";
 

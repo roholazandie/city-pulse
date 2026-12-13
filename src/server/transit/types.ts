@@ -86,6 +86,8 @@ export interface TransitProvider {
    * agency can't tell that far ahead yet (live-only feeds cover about the next hour).
    */
   departures(stations: Station[], from: Date, until: Date): Promise<Map<string, RouteDepartures[]> | null>;
+  /** For timetable-only agencies: the last date the timetable covers (YYYY-MM-DD), for the health check. */
+  timetableEnds?(): string | null;
 }
 
 /** A venue big enough to jam its station when a show lets out. */

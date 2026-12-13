@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { classify, parseAlerts } from "./alerts";
 import { busLoad, parseVehicles } from "./buses";
-import { routeStyle, type SubwayStation } from "./subway";
-import { departuresFrom, subwayOptions } from "./trips";
+import { departuresFrom, rideOptions, type Network } from "../plan";
+import { routeStyle, stationOf, type SubwayStation } from "./subway";
 
 test("reads the cause from the alert's wording", () => {
   assert.deepEqual(classify("SIM10 buses will not make the 5th Ave/W 51st Stop due to the Rockefeller Center Holiday Events."), {
@@ -89,6 +89,7 @@ const STATIONS = new Map([
   station("142", "South Ferry", 40.702068, -74.013664),
   station("101", "Van Cortlandt Park-242 St", 40.889248, -73.898583),
 ]);
+const NET: Network = { stations: STATIONS, stationOf, style: routeStyle };
 const NOW = Date.parse("2026-12-12T23:00:00Z");
 const at = (min: number) => Math.round((NOW + min * 60_000) / 1000);
 
@@ -103,12 +104,12 @@ test("single-seat subway rides, best per line, only when they beat walking", () 
     // Already gone.
     { tripId: "3", routeId: "3", stops: [{ stopId: "128S", time: at(-1) }, { stopId: "235S", time: at(20) }] },
   ];
-  const opts = subwayOptions(trips, STATIONS, { lat: 40.7505, lon: -73.9934 }, { lat: 40.6826, lon: -73.9754 }, NOW, 125);
+  const opts = rideOptions(trips, NET, { lat: 40.7505, lon: -73.9934 }, { lat: 40.6826, lon: -73.9754 }, NOW, 125);
   assert.deepEqual(
     opts.map((o) => [o.name, o.fromStop, o.toStop, o.rideMin]),
     [["2 train", "34 St-Penn Station", "Atlantic Av-Barclays Ctr", 21]],
   );
-  assert.equal(subwayOptions(trips, STATIONS, { lat: 40.7505, lon: -73.9934 }, { lat: 40.6826, lon: -73.9754 }, NOW, 20).length, 0);
+  assert.equal(rideOptions(trips, NET, { lat: 40.7505, lon: -73.9934 }, { lat: 40.6826, lon: -73.9754 }, NOW, 20).length, 0);
 });
 
 test("departures group stations that span several ids, and skip trains ending there", () => {
@@ -120,7 +121,7 @@ test("departures group stations that span several ids, and skip trains ending th
     { tripId: "late", routeId: "1", stops: [{ stopId: "128S", time: at(90) }, { stopId: "142S", time: at(100) }] },
   ];
   const penn = { id: "A28,128", name: "34 St-Penn Station", lines: "1 2 3 A C E", lat: 0, lon: 0 };
-  const out = departuresFrom(trips, STATIONS, [penn], NOW, NOW + 30 * 60_000);
+  const out = departuresFrom(trips, NET, [penn], NOW, NOW + 30 * 60_000);
   assert.deepEqual(
     out.get("A28,128")!.map((r) => [r.name, r.headsign, r.times.length]),
     [

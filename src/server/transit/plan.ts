@@ -1,52 +1,66 @@
 import type { TripUpdate } from "@/server/transit/gtfs-rt";
-import { routeStyle, stationOf, type SubwayStation } from "@/server/transit/mta/subway";
 import type { Point, RouteDepartures, Station, TransitOption } from "@/server/transit/types";
 import { distanceKm, walkMinutes } from "@/shared/geo";
 
-/** Pure planning over live subway trips: no network here, so it's tested directly. */
+/**
+ * Pure trip planning over a list of trips (live ones from a realtime feed, or scheduled ones
+ * from a timetable): no network here, so it's tested directly. Each agency describes its
+ * network with a `Network`.
+ */
+
+export type Trip = TripUpdate & {
+  /** Where it's headed, when the data says; otherwise its last stop's name. */
+  headsign?: string;
+};
+
+export interface Network {
+  stations: Map<string, { id: string; name: string; lat: number; lon: number }>;
+  /** The station a stop belongs to, e.g. NYC's "A28N" (a platform) → "A28". */
+  stationOf(stopId: string): string;
+  /** How a route is shown: "Q train" on yellow with black text. */
+  style(routeId: string): { name: string; color: string; textColor?: string };
+}
 
 const ORIGIN_KM = 0.65;
 const DEST_KM = 0.85;
 const LOOKAHEAD_MIN = 45;
 const MAX_OPTIONS = 3;
 
-const near = (stations: Map<string, SubwayStation>, p: Point, km: number) =>
-  new Map([...stations].filter(([, s]) => distanceKm(p, s) < km));
+const near = (net: Network, p: Point, km: number) => new Map([...net.stations].filter(([, s]) => distanceKm(p, s) < km));
 
-/** Where a trip is headed: its last stop's station name. */
-const headsign = (t: TripUpdate, stations: Map<string, SubwayStation>) =>
-  stations.get(stationOf(t.stops[t.stops.length - 1].stopId))?.name ?? "";
+const headsign = (t: Trip, net: Network) =>
+  t.headsign ?? net.stations.get(net.stationOf(t.stops[t.stops.length - 1].stopId))?.name ?? "";
 
 /**
- * Single-seat subway rides from `from` to `to`: trains you can still walk to in time that
- * later stop near the destination. Best arrival per line, only when riding beats walking.
+ * Single-seat rides from `from` to `to`: trains you can still walk to in time that later
+ * stop near the destination. Best arrival per line, only when riding beats walking.
  */
-export function subwayOptions(
-  trips: TripUpdate[],
-  stations: Map<string, SubwayStation>,
+export function rideOptions(
+  trips: Trip[],
+  net: Network,
   from: Point,
   to: Point,
   now: number,
   walkMin: number,
 ): TransitOption[] {
-  const origins = near(stations, from, ORIGIN_KM);
-  const dests = near(stations, to, DEST_KM);
+  const origins = near(net, from, ORIGIN_KM);
+  const dests = near(net, to, DEST_KM);
   if (!origins.size || !dests.size) return [];
   const best = new Map<string, { option: TransitOption; finish: number }>();
   for (const t of trips) {
     for (let i = 0; i < t.stops.length; i++) {
-      const board = origins.get(stationOf(t.stops[i].stopId));
+      const board = origins.get(net.stationOf(t.stops[i].stopId));
       if (!board) continue;
       const departs = t.stops[i].time * 1000;
       const walkTo = walkMinutes(from, board);
       if (departs < now + walkTo * 60_000 || departs > now + LOOKAHEAD_MIN * 60_000) continue;
       for (let j = i + 1; j < t.stops.length; j++) {
-        const alight = dests.get(stationOf(t.stops[j].stopId));
+        const alight = dests.get(net.stationOf(t.stops[j].stopId));
         if (!alight || origins.has(alight.id)) continue;
         const arrive = t.stops[j].time * 1000;
         const walkFrom = walkMinutes(alight, to);
         const finish = arrive + walkFrom * 60_000;
-        const style = routeStyle(t.routeId);
+        const style = net.style(t.routeId);
         const seen = best.get(style.name);
         if (seen && seen.finish <= finish) continue;
         best.set(style.name, {
@@ -82,8 +96,8 @@ export function subwayOptions(
  * train ending its run at the station isn't a departure.
  */
 export function departuresFrom(
-  trips: TripUpdate[],
-  stations: Map<string, SubwayStation>,
+  trips: Trip[],
+  net: Network,
   wanted: Station[],
   from: number,
   until: number,
@@ -94,13 +108,13 @@ export function departuresFrom(
   const byStation = new Map<string, Map<string, RouteDepartures>>();
   for (const t of trips) {
     t.stops.forEach((s, i) => {
-      const station = owner.get(stationOf(s.stopId));
+      const station = owner.get(net.stationOf(s.stopId));
       const at = s.time * 1000;
       if (!station || i === t.stops.length - 1 || at < from || at > until) return;
       const routes = byStation.get(station) ?? new Map();
       byStation.set(station, routes);
-      const style = routeStyle(t.routeId);
-      const to = headsign(t, stations);
+      const style = net.style(t.routeId);
+      const to = headsign(t, net);
       const key = `${style.name}|${to}`;
       const entry = routes.get(key) ?? { ...style, headsign: to, times: [] };
       routes.set(key, entry);

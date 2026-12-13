@@ -1,6 +1,6 @@
 # City Pulse
 
-A personal surge detector for your cities, currently Boston and New York. Tap the logo to switch cities. Every 10 minutes it saves a snapshot of each city (bike-share dock levels, transit crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
+A personal surge detector for your cities, currently Boston, New York and Milan. Tap the logo to switch cities. Every 10 minutes it saves a snapshot of each city (bike-share dock levels, transit crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
 
 ## How it works
 
@@ -69,12 +69,13 @@ src/
 
 ## Cities
 
-One app at https://my-city-pulse.vercel.app serves every city. The city on screen is picked by tapping the logo (remembered on the device; the first time, it's the city you're in), and links can name one (`/?city=nyc`). Every API call carries `?city=`; on the server, `withCity` runs the request as that city, so its database, time zone, feeds and transit are used. Each city has its own Postgres database on the same server (Boston: the one in `DATABASE_URL`; New York: `pulse_nyc`, created on first use).
+One app at https://my-city-pulse.vercel.app serves every city. The city on screen is picked by tapping the logo (remembered on the device; the first time, it's the city you're in), and links can name one (`/?city=nyc`). Every API call carries `?city=`; on the server, `withCity` runs the request as that city, so its database, time zone, feeds and transit are used. Each city has its own Postgres database on the same server (Boston: the one in `DATABASE_URL`; New York: `pulse_nyc`; Milan: `pulse_milan`; each created on first use).
 
 | City | Id | Transit | Bike share | Notes |
 |---|---|---|---|---|
 | Boston | `boston` | MBTA v3 API: vehicles with crowding, alerts with causes, schedules | Bluebikes | |
 | New York | `nyc` | MTA GTFS-realtime subway feeds (no key), alerts JSON, optional Bus Time (`MTA_BUSTIME_KEY`) for bus crowding | Citi Bike | Subway trains report no crowding, so without Bus Time surges come from bikes and alerts. Departures for "Getting out" appear about an hour ahead (live feeds only). Bus-only event alerts have no location yet. |
+| Milan | `milan` | ATM metro from the city's open GTFS timetable (no live data exists): `scripts/milan-metro.ts` builds `src/cities/milan/metro.json`, refreshed weekly by `milan-metro.yml`. Scheduled departures and single-seat metro directions; no vehicles, crowding or alerts | BikeMi (GBFS 2.3) | Weather from Open-Meteo, in °C. Listings are in Italian: titles stay as listed, notes are in English. Surges come from BikeMi and events. Events update at 6 AM Milan time. |
 
 ## Adding a city
 
@@ -82,15 +83,17 @@ To add one, say Chicago:
 
 1. Copy `src/cities/nyc/` to `src/cities/chicago/` and fill in `city.ts`: time zone, center
    and bounding box, neighborhoods, the NWS forecast grid (from
-   `api.weather.gov/points/<lat>,<lon>`), the bike share's GBFS URL, the agency's name, and
-   its own `database` (e.g. `pulse_chicago`).
+   `api.weather.gov/points/<lat>,<lon>`; outside the US use Open-Meteo), the bike share's
+   GBFS URL, the agency's name and whether it has live data and alerts, and its own
+   `database` (e.g. `pulse_chicago`).
 2. `sources.ts`: the city's listing sites. Any web page works (the model reads it); Localist
    and Bibliocommons calendars have structured readers.
 3. Optionally a `theme` and `Logo.tsx` (otherwise the neutral default).
 4. `venues.ts`: big venues and their stations, for "Getting out" (can start empty).
-5. Transit: write an adapter implementing `TransitProvider` (`src/server/transit/types.ts`)
-   next to `transit/mbta/`. Most agencies publish GTFS and GTFS-realtime feeds, so one
-   GTFS adapter would serve many cities.
+5. Transit: an adapter implementing `TransitProvider` (`src/server/transit/types.ts`).
+   Options so far: the MBTA's API (`transit/mbta/`), GTFS-realtime feeds (`transit/mta/`,
+   decoded by `transit/gtfs-rt.ts`), or a published timetable only (`transit/timetable/`,
+   fed by a build script like `scripts/milan-metro.ts`). All plan trips with `transit/plan.ts`.
 6. List the city in `src/cities/index.ts` and `src/cities/server.ts` (and in
    `src/cities/cities.test.ts`, which checks its settings hang together).
 7. Add it to the `matrix` in the three scheduled workflows. Deploy; its database is created

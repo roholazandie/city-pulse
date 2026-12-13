@@ -1,5 +1,6 @@
 import "server-only";
 import { APP, cityPath, currentCity } from "@/cities";
+import { cityServer } from "@/cities/server";
 import type { Db } from "@/server/db/client";
 import { missingProductionSettings } from "@/server/env";
 import { sendOnce, subscribers, subscriptionKey } from "@/server/notify/push";
@@ -10,6 +11,8 @@ import { localDate } from "@/shared/geo";
 const SNAPSHOT_STALE_MIN = 40;
 const INGEST_STALE_HOURS = 27;
 const FOLD_BACKLOG = 50;
+// A timetable-only city needs its timetable refreshed before it runs out.
+const TIMETABLE_WARN_DAYS = 5;
 
 export interface Problem {
   /** Stable id, so each kind of problem is pushed at most once a day. */
@@ -67,6 +70,14 @@ export async function checkHealth(db: Db): Promise<Problem[]> {
   );
   if (backlog > FOLD_BACKLOG) {
     problems.push({ code: "baselines-behind", message: `${backlog} snapshots are waiting to be folded into the baselines.` });
+  }
+
+  const ends = cityServer().transit.timetableEnds?.();
+  if (ends && Date.parse(`${ends}T00:00:00Z`) - now < TIMETABLE_WARN_DAYS * 86_400_000) {
+    problems.push({
+      code: "timetable-ending",
+      message: `The ${currentCity().transit.agency} timetable runs out on ${ends}. Check the timetable workflow on GitHub.`,
+    });
   }
   return problems;
 }

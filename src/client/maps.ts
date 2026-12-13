@@ -18,5 +18,5 @@ export function transitUrl(from: { lat: number; lon: number }, to: { lat: number
 export function eventPlaceQuery(e: PulseEvent): string | null {
   const city = currentCity();
   if (!e.venue && !e.address) return e.lat != null && e.lon != null ? `${e.lat},${e.lon}` : null;
-  return [e.venue, e.address ?? `${e.neighborhood ?? city.name}, ${city.stateCode}`].filter(Boolean).join(", ");
+  return [e.venue, e.address ?? `${e.neighborhood ?? city.name}, ${city.mapsRegion}`].filter(Boolean).join(", ");
 }

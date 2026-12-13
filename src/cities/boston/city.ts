@@ -3,17 +3,18 @@ import type { City } from "@/cities/types";
 export const boston: City = {
   id: "boston",
   name: "Boston",
-  stateCode: "MA",
+  country: "US",
   state: "Massachusetts",
+  mapsRegion: "MA",
   tz: "America/New_York",
   center: { lat: 42.3555, lon: -71.0605 },
   bbox: { west: -71.35, south: 42.2, east: -70.85, north: 42.52 },
   region: "Greater Boston (Boston, Cambridge, Somerville, Brookline and nearby towns)",
   neighborhoodExamples: "Back Bay, Cambridge",
   towns: ["boston", "cambridge", "somerville"],
-  weatherGrid: "BOX/71,90",
+  weather: { provider: "nws", grid: "BOX/71,90" },
   bikeShare: { name: "Bluebikes", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bos/en" },
-  transit: { agency: "MBTA", nickname: "the T" },
+  transit: { agency: "MBTA", nickname: "the T", data: "live", alerts: true },
   // Boston granite and harbor navy, Freedom Trail brick as the accent, State House gold for
   // picks, and the real MBTA line colors for surge kinds (nudged per theme for contrast).
   theme: {
