@@ -91,7 +91,11 @@ stubFetch(
     url.hostname === "www.eventbrite.com"
       ? new Response(
           `<script type="application/ld+json">${JSON.stringify(
-            ["Jazz Night at Wally's", "Candlelight Carols", "Third"].map((name) => ({ "@type": "Event", name, startDate: tomorrow })),
+            [
+              ...["Jazz Night at Wally's", "Candlelight Carols", "Third"].map((name) => ({ "@type": "Event", name, startDate: tomorrow })),
+              // Further out than the days read: no event comes from it, but its link is on the page.
+              { "@type": "Event", name: "Winter Solstice Sing", startDate: "2027-01-20", url: "https://www.eventbrite.com/e/solstice" },
+            ],
           )}</script>`,
         )
       : undefined,
@@ -220,4 +224,18 @@ test("an event left on a wrong day gets its page from the same venue's listing",
     { id: "carols-wrong-day", url: "https://www.eventbrite.com/e/carols" },
     { id: "other-venue", url: null },
   ]);
+});
+
+test("an event left on dates the listing no longer shows gets the page of the record with its title", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const db = await getDb();
+  await db.query(
+    `insert into events (id, title, start_at, venue, sources, source_count, first_seen, last_seen)
+     values ('solstice-wrong-day', 'Winter Solstice Sing', $1, 'Old North Church', '[]'::jsonb, 1, now(), now())`,
+    [new Date(Date.now() + 3600_000)],
+  );
+  const { GET } = await import("@/app/api/ingest/route");
+  await GET(new Request("http://app/api/ingest", { headers: { authorization: "Bearer test-secret" } }));
+  const [row] = await db.query<{ url: string | null }>("select url from events where id = 'solstice-wrong-day'");
+  assert.equal(row.url, "https://www.eventbrite.com/e/solstice");
 });

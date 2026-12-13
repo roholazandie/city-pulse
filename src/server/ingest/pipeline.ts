@@ -307,14 +307,21 @@ export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<Ing
   // A stored event still without a link takes one from a listing of the same event: the same
   // day at any time (a run of shows, or an earlier misread time), or failing that the same
   // venue on another day (a date an earlier read got wrong; the event's page has the real one).
+  // Last, a structured record with exactly that title, even one outside the days read (an
+  // event an earlier read put on the wrong dates, whose real date is further out).
   const sameVenue = (a: string | null, b: string | null) => !!a && !!b && similar(titleTokens(a), titleTokens(b));
+  const sameTitle = (a: Set<string>, b: Set<string>) => a.size > 0 && a.size === b.size && [...a].every((t) => b.has(t));
+  const records = work.flatMap(({ content }) =>
+    (content.titles ?? []).flatMap((t, i) => (t ? [{ tokens: titleTokens(t), url: content.links[i] }] : [])),
+  );
   for (const p of pool) {
     if (p.row.url) continue;
     const listed = incoming.filter((e) => e.url && similar(titleTokens(e.title), p.tokens));
-    const linked =
-      listed.find((e) => localDate(new Date(Date.parse(e.start))) === p.date) ?? listed.find((e) => sameVenue(e.venue, p.row.venue));
-    if (linked) {
-      p.row.url = linked.url;
+    const url =
+      (listed.find((e) => localDate(new Date(Date.parse(e.start))) === p.date) ?? listed.find((e) => sameVenue(e.venue, p.row.venue)))?.url ??
+      records.find((r) => sameTitle(r.tokens, p.tokens))?.url;
+    if (url) {
+      p.row.url = url;
       p.dirty = true;
     }
   }
