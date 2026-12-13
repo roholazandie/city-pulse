@@ -13,7 +13,7 @@ export const nyc: City = {
   region: "New York City (Manhattan, Brooklyn, Queens, the Bronx, Staten Island) and the Jersey City/Hoboken waterfront",
   neighborhoodExamples: "Williamsburg, Upper West Side",
   towns: ["new york", "new york city", "nyc", "manhattan", "brooklyn", "queens", "bronx", "the bronx", "staten island", "jersey city", "hoboken"],
-  siteUrl: "https://nyc-pulse.vercel.app",
+  siteUrl: "https://nyc-pulse-six.vercel.app",
   weatherGrid: "OKX/34,44",
   bikeShare: { name: "Citi Bike", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bkn/en" },
   transit: { agency: "MTA", nickname: "the subway" },
