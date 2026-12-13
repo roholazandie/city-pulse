@@ -13,8 +13,9 @@ on:
       fresh:
         description: "Re-read pages even if they look unchanged"
         type: choice
-        options: [no, today, all]
-        default: "no"
+        # Quoted: bare `no` would be read as the boolean false.
+        options: ["none", "today", "all"]
+        default: "none"
       city:
         description: "Which city (manual runs)"
         type: choice
