@@ -5,7 +5,7 @@ import type { Db } from "@/server/db/client";
 import { BY_OWNER } from "@/server/events/owners";
 import { titleTokens } from "@/server/ingest/match";
 import { distanceKm } from "@/shared/geo";
-import { isPlaceKind, type Place, type PlaceKind, type Session } from "@/shared/places";
+import { isPlaceKind, uniqueSessions, type Place, type PlaceKind, type Session } from "@/shared/places";
 
 // Below this the model thought a place ordinary or already well known; it stays out of the list.
 export const MIN_INTEREST = 4;
@@ -41,7 +41,8 @@ const toPlace = (r: Row, now: Date): Place => ({
   url: r.url,
   instagram: r.instagram,
   schedule: r.schedule,
-  sessions: r.sessions ?? [],
+  // Cleaned on the way out too, so rows saved before a fix (and ones a check can't reach) show right.
+  sessions: uniqueSessions(r.sessions ?? []),
   confirmed: r.confirmed,
   isNew: now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000,
 });
