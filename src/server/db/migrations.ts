@@ -318,6 +318,12 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
       `alter table places add column if not exists confirmed boolean not null default false`,
     ],
   },
+  {
+    id: 9,
+    name: "re-check places whose opening hours became sessions",
+    // The first site check listed opening hours as weekly sessions, crowding the Events tab.
+    statements: [`update places set checked_at = null where confirmed`],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

@@ -208,7 +208,7 @@ Search the web (local blogs, Reddit threads, the places' own sites, maps listing
 
 End your answer with a JSON array in a \`\`\`json block, one object per place (up to 10), using exactly these fields:
 {"name": "...", "kind": one of ${PLACE_KINDS.map((k) => `"${k}"`).join(", ")}, "blurb": "one line, max 100 chars, in English", "address": "street address or null", "neighborhood": "or null", "url": "its own website or null", "schedule": "how it runs for a person, e.g. Mon–Wed 6:30–9:30 PM, $20 drop-in; or null", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}]}
-sessions lists the weekly regular times if there are any (else []). Never invent places, addresses or URLs; leave out anything you couldn't verify.`;
+sessions lists specific weekly happenings with a set start time (a drawing night, an open mic, a meetup), not opening hours; else []. Never invent places, addresses or URLs; leave out anything you couldn't verify.`;
 
 const SiteSchedule = z.object({
   about: z.boolean().describe("The pages are this place's own site (or a page about it) and loaded properly"),
@@ -219,12 +219,12 @@ const SiteSchedule = z.object({
     .describe("How it runs, for a person, max 120 chars: days, times, price, booking; null if the pages don't say"),
   sessions: z
     .array(z.object({ day: z.enum(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]), start: z.string().describe("HH:MM, 24h"), end: z.string().nullable() }))
-    .describe("Regular weekly sessions or open hours for drop-ins, as stated; [] if none are stated"),
+    .describe("Specific weekly sessions with a set start (a drawing night, an open mic, a club meeting, an open-studio night); not business opening hours; [] if none are stated"),
   blurb: z.string().nullable().describe("One line on what you do there, max 100 chars, in English; null if unclear"),
 });
 export type SiteSchedule = z.infer<typeof SiteSchedule>;
 
-const SITE_SCHEDULE_SYSTEM = () => `You read a place's own website to confirm how it runs, for a personal "places worth knowing in ${currentCity().name}" app. Use only what the pages say; never fill gaps from memory or from the schedule you were given (it came from a web search and may be wrong). When the site states regular weekly times (classes, drop-in nights, open studio hours, meetups), list them as sessions; ignore one-off dated events. Times are local; write 24h HH:MM. If the pages don't state a schedule, schedule is null and sessions is [].`;
+const SITE_SCHEDULE_SYSTEM = () => `You read a place's own website to confirm how it runs, for a personal "places worth knowing in ${currentCity().name}" app. Use only what the pages say; never fill gaps from memory or from the schedule you were given (it came from a web search and may be wrong). Put opening hours in schedule, not sessions: sessions are only specific weekly happenings with a set start time (a Tuesday drawing night, a Wednesday open mic, a club's weekly meeting, a weekly open-studio night). Ignore one-off dated events. Times are local; write 24h HH:MM. If the pages don't state a schedule, schedule is null and sessions is [].`;
 
 /** Reads the text of a place's own pages for its regular schedule (no web search). */
 export async function readSiteSchedule(name: string, known: string | null, pages: string, usage: Usage): Promise<SiteSchedule> {
