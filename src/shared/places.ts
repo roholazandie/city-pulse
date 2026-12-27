@@ -57,10 +57,23 @@ export function instagramHandle(value: string | null | undefined): string | null
   return handle.toLowerCase();
 }
 
-/** Each session once (the model sometimes lists one twice), in week order. */
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/**
+ * A start missing its PM: "7:15–11:30pm" read as 07:15 to 23:30 would be a 16-hour session,
+ * so the start is 19:15. Sessions ending past midnight ("9 PM–1 AM", end before start) are left alone.
+ */
+export function fixMeridiem(s: Session): Session {
+  if (!s.end || minutes(s.start) >= 12 * 60) return s;
+  if (minutes(s.end) - minutes(s.start) <= 12 * 60) return s;
+  const h = Number(s.start.slice(0, 2)) + 12;
+  return { ...s, start: `${String(h).padStart(2, "0")}${s.start.slice(2)}` };
+}
+
+/** Each session once (the model sometimes lists one twice), in week order, with missing PMs fixed. */
 export function uniqueSessions(sessions: Session[]): Session[] {
   const seen = new Map<string, Session>();
-  for (const s of sessions) if (!seen.has(`${s.day}|${s.start}`)) seen.set(`${s.day}|${s.start}`, s);
+  for (const s of sessions.map(fixMeridiem)) if (!seen.has(`${s.day}|${s.start}`)) seen.set(`${s.day}|${s.start}`, s);
   return [...seen.values()].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
 }
 

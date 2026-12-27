@@ -2,6 +2,7 @@ import { getDb } from "@/server/db/client";
 import { forCity, requireCron, serverError } from "@/server/http";
 import { refreshPlaces } from "@/server/places/discover";
 import { verifyPlaces } from "@/server/places/verify";
+import { saveHandAdded } from "@/server/places/store";
 import type { Usage } from "@/server/ingest/llm";
 import { currentCity } from "@/cities";
 
@@ -16,6 +17,7 @@ async function handleGet(request: Request) {
   if (denied) return denied;
   try {
     const db = await getDb();
+    if (currentCity().placesCatalog) await saveHandAdded(db);
     if (new URL(request.url).searchParams.get("step") === "verify") {
       const usage: Usage = { calls: 0, input: 0, output: 0 };
       if (!currentCity().placesCatalog) return Response.json({ checked: 0, usage });

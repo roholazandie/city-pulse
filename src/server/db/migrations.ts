@@ -372,6 +372,17 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
       `update places set checked_at = null where confirmed`,
     ],
   },
+  {
+    id: 15,
+    name: "places online and AM/PM re-check",
+    // Checked again under the new rules: groups that may only meet online, and sessions
+    // that start before 10 AM (some were evening sessions missing their PM).
+    statements: [
+      `update places set checked_at = null
+       where not hidden and (blurb ~* '\\m(online|virtual|zoom)\\M'
+         or exists (select 1 from jsonb_array_elements(sessions) s where s->>'start' < '10:00'))`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

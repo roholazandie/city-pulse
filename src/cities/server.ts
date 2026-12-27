@@ -5,6 +5,7 @@ import { bostonServer } from "@/cities/boston/server";
 import { milanServer } from "@/cities/milan/server";
 import { nycServer } from "@/cities/nyc/server";
 import type { Page } from "@/server/ingest/sources";
+import type { FoundPlace } from "@/server/places/store";
 import type { TransitProvider, Venue } from "@/server/transit/types";
 
 /** The server-only side of a city: where its events are listed, its big venues, and its transit agency. */
@@ -14,6 +15,8 @@ export interface CityServer {
   /** Venues that jam their station when a show lets out; empty is fine. */
   venues: Venue[];
   transit: TransitProvider;
+  /** Places added by hand to the Places catalog (ones the searches haven't found). */
+  places?: FoundPlace[];
 }
 
 const SERVERS: Record<string, CityServer> = { boston: bostonServer, nyc: nycServer, milan: milanServer };

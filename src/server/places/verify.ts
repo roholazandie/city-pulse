@@ -130,7 +130,8 @@ async function check(db: Db, row: Row, usage: Usage): Promise<Outcome> {
     await db.query("update places set checked_at = now() where id = $1", [row.id]);
     return "unreachable";
   }
-  if (site.closed) {
+  // Closed for good, or online only (not somewhere to go): hidden, and kept hidden if found again.
+  if (site.closed || site.online) {
     await db.query("update places set checked_at = now(), hidden = true, closed = true where id = $1", [row.id]);
     return "closed";
   }

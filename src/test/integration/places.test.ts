@@ -60,13 +60,17 @@ stubFetch(
       );
     }
     if (system.includes("read a place's own website")) {
-      if (!user.includes("Place: Life Drawing Boston")) return claude(JSON.stringify({ about: false, closed: false, schedule: null, sessions: [], blurb: null }));
+      if (user.includes("Place: Saturday Sketch Club"))
+        return claude(JSON.stringify({ about: true, closed: false, online: true, schedule: "Saturdays on Zoom", sessions: [], blurb: null }));
+      if (!user.includes("Place: Life Drawing Boston"))
+        return claude(JSON.stringify({ about: false, closed: false, online: false, schedule: null, sessions: [], blurb: null }));
       // The calendar subpage was read too.
       assert.match(user, /Wednesdays, 630 - 9/);
       return claude(
         JSON.stringify({
           about: true,
           closed: false,
+          online: false,
           schedule: "Mon 6:30–9:30 PM, Tue & Wed 6:30–9 PM; $20 at the door, supplies included",
           sessions: [
             { day: "Mon", start: "18:30", end: "21:30" },
@@ -191,9 +195,10 @@ test("schedules are checked against the place's own website", async () => {
   const { GET } = await import("@/app/api/discover/route");
   const res = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();
   assert.equal(res.changed, 1, "the search's Mon/Tue schedule is replaced by the site's");
-  // Artisan's Asylum's site is down, and the sketch club isn't on the page it links to: both
-  // keep the search's schedule, unconfirmed.
+  // Artisan's Asylum's and Crafts Zone's sites don't answer here: they keep the schedule they
+  // have, unconfirmed. The sketch club turns out to meet only online: hidden.
   assert.equal(res.unreachable, 2);
+  assert.equal(res.closed, 1);
   const { GET: list } = await import("@/app/api/places/route");
   const { places } = await (await list(new Request("http://app/api/places"))).json();
   const drawing = places.find((p: { name: string }) => p.name === "Life Drawing Boston");
@@ -202,6 +207,11 @@ test("schedules are checked against the place's own website", async () => {
   assert.equal(drawing.sessions.length, 3);
   assert.equal(drawing.instagram, "lifedrawingboston", "the account the site links to");
   assert.equal(places.find((p: { name: string }) => p.name === "Artisan's Asylum").confirmed, false);
+  assert.ok(!places.some((p: { name: string }) => p.name === "Saturday Sketch Club"), "online-only groups aren't places");
+  // Added by hand in src/cities/boston/places.ts.
+  const crafts = places.find((p: { name: string }) => p.name === "Crafts Zone Studio");
+  assert.equal(crafts.instagram, "craftszone_boston");
+  assert.equal(crafts.address, "229 Harvard St, Brookline");
 
   // Checked places wait a month before the next check.
   const again = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();

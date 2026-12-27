@@ -199,7 +199,7 @@ const PlaceRatings = z.object({
   places: z.array(
     z.object({
       id: z.number(),
-      keep: z.boolean().describe("false for chains, closed or private places, plaques, and things that aren't somewhere to go"),
+      keep: z.boolean().describe("false for chains, closed or private places, online-only groups, plaques, and things that aren't somewhere to go"),
       kind: z.enum(PLACE_KINDS),
       interest: z.number().describe("1-10"),
       neighborhood: z.string().nullable(),
@@ -219,7 +219,7 @@ export async function ratePlaces(lines: string[], usage: Usage, timeoutMs?: numb
   return (await parse(PlaceRatings, RATE_PLACES_SYSTEM(), user, "low", usage, timeoutMs)).places;
 }
 
-const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, and not chains or famous landmarks.
+const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, not online-only or virtual groups (it must meet somewhere you can go), and not chains or famous landmarks.
 
 Search the web (local blogs, Reddit threads, the places' own sites, maps listings) for the theme you're given. Small places and groups often only post on Instagram, so make at least one search aimed at it (e.g. "figure drawing Somerville instagram" or site:instagram.com with the theme's words and a neighborhood), and note each place's Instagram account when you see it. Check each place is still open or still running (a recent post counts). Prefer specific details: what you actually do there, the regular schedule, the price.
 
@@ -230,6 +230,7 @@ sessions lists specific weekly happenings with a set start time (a drawing night
 const SiteSchedule = z.object({
   about: z.boolean().describe("The pages are this place's own site (or a page about it) and loaded properly"),
   closed: z.boolean().describe("The pages say it has closed for good or the program has ended"),
+  online: z.boolean().describe("It only meets online or virtually, with no place to go in person"),
   schedule: z
     .string()
     .nullable()

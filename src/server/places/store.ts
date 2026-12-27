@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { cityServer } from "@/cities/server";
 import type { Db } from "@/server/db/client";
 import { BY_OWNER } from "@/server/events/owners";
 import { titleTokens } from "@/server/ingest/match";
@@ -163,6 +164,15 @@ export function slug(name: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 60);
+}
+
+// Hand-added places are ones the owner picked: rated like the best finds.
+const HAND_ADDED_INTEREST = 8;
+
+/** Saves the city's hand-added places (src/cities/<city>/places.ts). */
+export async function saveHandAdded(db: Db): Promise<number> {
+  const places = cityServer().places ?? [];
+  return places.length ? saveFound(db, places, HAND_ADDED_INTEREST) : 0;
 }
 
 /**

@@ -40,3 +40,12 @@ test("each session once, in week order", async () => {
     ],
   );
 });
+
+test("an evening session missing its PM gets it back", async () => {
+  const { fixMeridiem } = await import("@/shared/places");
+  assert.deepEqual(fixMeridiem({ day: 2, start: "07:15", end: "23:30" }), { day: 2, start: "19:15", end: "23:30" });
+  // Real mornings and sessions past midnight stay as they are.
+  assert.deepEqual(fixMeridiem({ day: 4, start: "07:00", end: "08:00" }), { day: 4, start: "07:00", end: "08:00" });
+  assert.deepEqual(fixMeridiem({ day: 5, start: "21:00", end: "01:00" }), { day: 5, start: "21:00", end: "01:00" });
+  assert.deepEqual(fixMeridiem({ day: 1, start: "06:30", end: null }), { day: 1, start: "06:30", end: null });
+});
