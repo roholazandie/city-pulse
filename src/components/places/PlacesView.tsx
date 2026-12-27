@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CACHED, fetchPlaces, fetchRegulars, postJson } from "@/client/api";
+import { CACHED, canUseCache, fetchPlaces, fetchRegulars, postJson } from "@/client/api";
 import { useCity } from "@/client/cityStore";
 import { deviceId } from "@/client/device";
 import { mapsUrl } from "@/client/maps";
@@ -40,10 +40,12 @@ export function PlacesView({ here }: { here: Here }) {
   useEffect(() => {
     let live = true;
     let gotFresh = false;
-    fetchPlaces(here, CACHED).then(
-      (d) => live && !gotFresh && setData(d),
-      () => {},
-    );
+    // The saved copy first, when a service worker has one (otherwise it'd be a second full request).
+    if (canUseCache())
+      fetchPlaces(here, CACHED).then(
+        (d) => live && !gotFresh && setData(d),
+        () => {},
+      );
     fetchPlaces(here).then(
       (d) => {
         gotFresh = true;

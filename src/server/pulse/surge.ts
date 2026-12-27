@@ -1,4 +1,5 @@
 import "server-only";
+import { currentCity } from "@/cities";
 import { getDb, pgArray } from "@/server/db/client";
 import { upcomingEvents, type PulseEvent } from "@/server/events/store";
 import { fetchWeather, type Weather } from "@/server/feeds/weather";
@@ -17,7 +18,9 @@ import {
 } from "@/server/pulse/score";
 import { annotateSurges, unlistedCalendar, type UnlistedCalendar } from "@/server/pulse/unlisted";
 import { findExits, type ExitPlan } from "@/server/transit/exits";
-import { cellCenter, distanceKm, localSlot } from "@/shared/geo";
+import { cellCenter, distanceKm, localDate, localSlot } from "@/shared/geo";
+import { holidaysBetween, isHoliday } from "@/shared/holidays";
+import { tz } from "@/shared/time";
 
 export type { Surge, SurgeKind } from "@/server/pulse/score";
 
@@ -105,8 +108,13 @@ export async function getPulse(here?: { lat: number; lon: number }, { refresh = 
   if (!latest) return pulse;
 
   const at = new Date(latest);
-  const { slot, weekend } = localSlot(at);
+  const { slot, weekend: weekendDay } = localSlot(at);
+  // A holiday is measured against weekends: the baselines leave holidays out, and on a holiday
+  // the city moves like a Sunday, not like the weekday it falls on.
+  const { country } = currentCity();
+  const weekend = weekendDay || isHoliday(localDate(at), country);
   const slots = neighborSlots(slot);
+  const holidays = holidaysBetween(localDate(new Date(at.getTime() - 43 * 86400_000)), localDate(at), country);
 
   const [current, baselines, alertRows, cityNow, cityBase] = await Promise.all([
     db.query<CellNow>("select cell, bikes, capacity, stations, vehicles, load, flow from cell_metrics where ts = $1", [at]),
@@ -129,8 +137,9 @@ export async function getPulse(here?: { lat: number; lon: number }, { refresh = 
               avg(delay_minutes)::float8 as delay_mean, stddev_samp(delay_minutes)::float8 as delay_sd
        from city_metrics
        where weekend = $1 and slot = any($2::int[])
-         and ts > $3::timestamptz - interval '42 days' and ts < $3::timestamptz - interval '2 hours'`,
-      [weekend, pgArray(slots), at],
+         and ts > $3::timestamptz - interval '42 days' and ts < $3::timestamptz - interval '2 hours'
+         and (ts at time zone '${tz()}')::date <> all($4::date[])`,
+      [weekend, pgArray(slots), at, pgArray(holidays)],
     ),
   ]);
 

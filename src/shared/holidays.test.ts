@@ -27,3 +27,9 @@ test("Italian holidays, Milan's patron saint and Ferragosto", () => {
   assert.equal(isHoliday("2026-08-14", "IT"), true);
   assert.equal(isHoliday("2026-11-26", "IT"), false);
 });
+
+test("the holidays in a stretch of days", async () => {
+  const { holidaysBetween } = await import("@/shared/holidays");
+  assert.deepEqual(holidaysBetween("2026-11-20", "2026-11-30", "US"), ["2026-11-26", "2026-11-27"]);
+  assert.deepEqual(holidaysBetween("2026-10-01", "2026-10-31", "US"), []);
+});

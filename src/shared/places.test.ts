@@ -25,3 +25,18 @@ test("reads Instagram usernames from handles and links", () => {
   assert.equal(instagramHandle("not a handle!"), null);
   assert.equal(instagramHandle(null), null);
 });
+
+test("each session once, in week order", async () => {
+  const { uniqueSessions } = await import("@/shared/places");
+  assert.deepEqual(
+    uniqueSessions([
+      { day: 3, start: "19:00", end: null },
+      { day: 1, start: "18:30", end: "21:30" },
+      { day: 1, start: "18:30", end: "21:00" },
+    ]),
+    [
+      { day: 1, start: "18:30", end: "21:30" },
+      { day: 3, start: "19:00", end: null },
+    ],
+  );
+});

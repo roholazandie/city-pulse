@@ -1,8 +1,8 @@
 import "server-only";
 import { departuresFrom, rideOptions, type Network, type Trip } from "@/server/transit/plan";
 import type { Point, TransitProvider } from "@/server/transit/types";
-import { localDate, walkMinutes } from "@/shared/geo";
-import { tz } from "@/shared/time";
+import { walkMinutes } from "@/shared/geo";
+import { tz, zonedInstant } from "@/shared/time";
 
 /**
  * Transit from a published timetable only (no live data): for cities whose agency offers a
@@ -25,19 +25,23 @@ export type RouteStyle = (routeId: string) => { name: string; color: string; tex
 
 /** Milliseconds at midnight of a local date (YYYY-MM-DD) in the city's time zone. */
 export function zonedMidnight(date: string, timeZone = tz()): number {
-  const guess = Date.parse(`${date}T00:00:00Z`);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(new Date(guess));
-  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
-  const shown = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
-  return guess - (shown - guess);
+  const [y, m, d] = date.split("-").map(Number);
+  return zonedInstant(y, m, d, 0, 0, timeZone);
+}
+
+/**
+ * Where a service day's times count from: GTFS measures them from "noon minus 12 hours",
+ * which is midnight except on daylight-saving change days, when it's an hour off midnight
+ * (so an 08:00 trip still leaves at 08:00 on the clock).
+ */
+export function serviceDayStart(date: string, timeZone = tz()): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return zonedInstant(y, m, d, 12, 0, timeZone) - 12 * 3600_000;
+}
+
+/** YYYY-MM-DD of an instant in the given zone. */
+function dateIn(t: number, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 }
 
 /** Every trip with a stop between `from` and `until` (ms), across the service days involved. */
@@ -46,11 +50,11 @@ export function tripsBetween(tt: Timetable, from: number, until: number, timeZon
   const runs = tt.services.map((dates) => new Set(dates));
   // A trip after midnight belongs to the previous service day, so look one day back.
   const days = new Set<string>();
-  for (let t = from - 24 * 3600_000; t <= until; t += 12 * 3600_000) days.add(localDate(new Date(t)));
-  days.add(localDate(new Date(until)));
+  for (let t = from - 24 * 3600_000; t <= until; t += 12 * 3600_000) days.add(dateIn(t, timeZone));
+  days.add(dateIn(until, timeZone));
   for (const day of days) {
     const ymd = Number(day.replaceAll("-", ""));
-    const midnight = zonedMidnight(day, timeZone);
+    const midnight = serviceDayStart(day, timeZone);
     tt.trips.forEach(([p, svc, start], i) => {
       if (!runs[svc]?.has(ymd)) return;
       const pattern = tt.patterns[p];

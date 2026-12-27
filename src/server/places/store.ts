@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { Db } from "@/server/db/client";
 import { BY_OWNER } from "@/server/events/owners";
 import { titleTokens } from "@/server/ingest/match";
@@ -198,12 +199,21 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
       );
       continue;
     }
-    const id = `web:${slug(f.name)}`;
-    const inserted = await db.query(
-      `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, instagram, schedule, sessions, source, interest)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::jsonb,'web',$13) on conflict (id) do nothing returning id`,
-      [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.instagram, f.schedule, JSON.stringify(f.sessions), interest],
-    );
+    // The name's slug, or, when another place already has it (the same name across town) or
+    // the name has no Latin letters to slug, the slug plus a short hash of what tells them apart.
+    const base = slug(f.name);
+    const hash = createHash("sha1").update([f.name, f.address, f.lat, f.lon, f.url, f.instagram].join("|")).digest("hex").slice(0, 8);
+    let id = "";
+    let inserted: unknown[] = [];
+    for (const candidate of base ? [`web:${base}`, `web:${base}-${hash}`] : [`web:${hash}`]) {
+      id = candidate;
+      inserted = await db.query(
+        `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, instagram, schedule, sessions, source, interest)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::jsonb,'web',$13) on conflict (id) do nothing returning id`,
+        [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.instagram, f.schedule, JSON.stringify(f.sessions), interest],
+      );
+      if (inserted.length) break;
+    }
     if (inserted.length) {
       added++;
       existing.push({ id, name: f.name, url: f.url, instagram: f.instagram, lat: f.lat, lon: f.lon, source: "web" });

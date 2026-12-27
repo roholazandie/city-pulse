@@ -54,3 +54,12 @@ test("structured records get short link ids, remembered with their titles", asyn
   assert.deepEqual(c.links, ["https://allevents.in/milano/noemi/1001"]);
   assert.deepEqual(c.titles, ["Noemi in Milano"]);
 });
+
+test("only web links count, however a javascript: or data: link is disguised", () => {
+  const { links } = htmlToText(
+    `<a href="&#106;avascript:alert(1)">Click here</a><a href=" javascript:alert(2)">And here</a>
+     <a href="data:text/html,hi">Data link</a><a href="mailto:a@b.c">Email us</a><a href="/events/1">Real event</a>`,
+    "https://example.com/list",
+  );
+  assert.deepEqual(links, ["https://example.com/events/1"]);
+});

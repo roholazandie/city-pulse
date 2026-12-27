@@ -39,6 +39,22 @@ test("expands only the trips running in the window, including ones after midnigh
   assert.equal(lastServiceDate(TT), "2026-12-21");
 });
 
+test("on the days clocks change, trips still leave at their timetable time", () => {
+  // 08:00 on Sunday 28 March 2027 (clocks go forward at 02:00) is 06:00 UTC, and on Sunday
+  // 31 October 2027 (back at 03:00) it is 07:00 UTC.
+  const tt = (day: number): Timetable => ({ ...TT, services: [[day]], trips: [[0, 0, 8 * 3600]] });
+  const spring = tripsBetween(tt(20270328), at("2027-03-28T05:00:00Z"), at("2027-03-28T07:00:00Z"), ROME);
+  assert.equal(new Date(spring[0].stops[0].time * 1000).toISOString(), "2027-03-28T06:00:00.000Z");
+  const autumn = tripsBetween(tt(20271031), at("2027-10-31T06:00:00Z"), at("2027-10-31T08:00:00Z"), ROME);
+  assert.equal(new Date(autumn[0].stops[0].time * 1000).toISOString(), "2027-10-31T07:00:00.000Z");
+});
+
+test("the time zone passed in decides the service days, whatever the current city", () => {
+  // Outside any city (Boston by default), a 05:40 Rome trip is still found.
+  const early: Timetable = { ...TT, services: [[20261215]], trips: [[0, 0, 5 * 3600 + 40 * 60]] };
+  assert.equal(tripsBetween(early, at("2026-12-15T04:30:00Z"), at("2026-12-15T05:00:00Z"), ROME).length, 1);
+});
+
 test("departures and rides from the timetable, in Milan's time", async () => {
   const { withCity } = await import("@/cities/server");
   const provider = timetableProvider(TT, (r) => ({ name: r, color: "A05EAA" }));

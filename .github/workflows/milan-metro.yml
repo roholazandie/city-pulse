@@ -1,5 +1,5 @@
 # Rebuilds Milan's metro timetable (src/cities/milan/metro.json) from the city's open GTFS
-# every week, and commits it when it changed; the push redeploys the app. The health check
+# every week, and commits it when it changed and the tests still pass; the push redeploys the app. The health check
 # warns if the timetable gets within 5 days of running out.
 name: milan-metro
 on:
@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsx scripts/milan-metro.ts
+      # A renamed or removed station would quietly break "Getting out" at Milan's venues.
+      - run: npm test
       - run: |
           if git diff --quiet -- src/cities/milan/metro.json; then
             echo "Timetable unchanged."

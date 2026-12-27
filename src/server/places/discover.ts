@@ -6,7 +6,7 @@ import { locate } from "@/server/ingest/geocode";
 import { discoverPlaces, ratePlaces, type Usage } from "@/server/ingest/llm";
 import { fetchOsmPlaces } from "@/server/places/osm";
 import { MIN_INTEREST, samePlace, saveFound, type FoundPlace } from "@/server/places/store";
-import { clockTime, dayIndex, instagramHandle, isPlaceKind, type Session } from "@/shared/places";
+import { clockTime, dayIndex, instagramHandle, isPlaceKind, uniqueSessions, type Session } from "@/shared/places";
 
 /**
  * The weekly refresh of a city's places: OpenStreetMap's list, the model screening places it
@@ -209,7 +209,7 @@ export function parseFound(text: string): FoundPlace[] {
       url: site,
       instagram,
       schedule: str(o.schedule, 140),
-      sessions,
+      sessions: uniqueSessions(sessions),
       lat: null,
       lon: null,
     });

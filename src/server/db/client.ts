@@ -30,7 +30,11 @@ async function ensureDatabase(url: string, database: string) {
   const admin = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
   try {
     const [found] = await admin.unsafe("select 1 from pg_database where datname = $1", [database]);
-    if (!found) await admin.unsafe(`create database ${database}`);
+    // Two cold starts can both find it missing; whichever creates it second is fine too.
+    if (!found)
+      await admin.unsafe(`create database ${database}`).catch((err: { code?: string }) => {
+        if (err.code !== "42P04" && err.code !== "23505") throw err;
+      });
   } finally {
     await admin.end({ timeout: 5 });
   }

@@ -360,6 +360,18 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
     // shared by every city and server instance (the free services allow ~1 request/second).
     statements: [`create table if not exists geocode_clock (id int primary key, next_at timestamptz not null)`],
   },
+  {
+    id: 14,
+    name: "places cleanup",
+    statements: [
+      // Migration 10 read Instagram post and reel links as accounts named "p" or "reel".
+      `update places set instagram = null
+       where instagram in ('p', 'reel', 'reels', 'explore', 'stories', 'accounts', 'tv', 'about', 'developer', 'legal')`,
+      // Confirmed schedules from before sessions meant set happenings (migration 9's re-check
+      // could leave opening hours in place when the site then said nothing): check once more.
+      `update places set checked_at = null where confirmed`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

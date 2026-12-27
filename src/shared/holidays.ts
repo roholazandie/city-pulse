@@ -75,6 +75,16 @@ function holidays(year: number, country: string): Set<number> {
   return days;
 }
 
+/** The holiday dates between two local dates (inclusive), e.g. to leave them out of an average. */
+export function holidaysBetween(from: string, to: string, country: string): string[] {
+  const out: string[] = [];
+  for (let d = new Date(`${from}T12:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    const date = d.toISOString().slice(0, 10);
+    if (isHoliday(date, country)) out.push(date);
+  }
+  return out;
+}
+
 /** Whether a local date ("2026-12-27") is a holiday in that country. */
 export function isHoliday(date: string, country: string): boolean {
   const [year, month, day] = date.split("-").map(Number);

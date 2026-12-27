@@ -57,6 +57,13 @@ export function instagramHandle(value: string | null | undefined): string | null
   return handle.toLowerCase();
 }
 
+/** Each session once (the model sometimes lists one twice), in week order. */
+export function uniqueSessions(sessions: Session[]): Session[] {
+  const seen = new Map<string, Session>();
+  for (const s of sessions) if (!seen.has(`${s.day}|${s.start}`)) seen.set(`${s.day}|${s.start}`, s);
+  return [...seen.values()].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
+}
+
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /** "Mon", "monday", "Mondays" → 1; null when it isn't a weekday. */

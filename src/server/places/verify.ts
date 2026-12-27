@@ -6,7 +6,7 @@ import { readSiteSchedule, type Usage } from "@/server/ingest/llm";
 import { USER_AGENT } from "@/server/ingest/sources";
 import { fetchPublicHtml } from "@/server/places/safeFetch";
 import { MIN_INTEREST } from "@/server/places/store";
-import { clockTime, dayIndex, instagramHandle, sessionTime, type Session } from "@/shared/places";
+import { clockTime, dayIndex, instagramHandle, sessionTime, uniqueSessions, type Session } from "@/shared/places";
 
 /**
  * Checks places against their own websites. The web search that finds a place sometimes
@@ -134,14 +134,23 @@ async function check(db: Db, row: Row, usage: Usage): Promise<Outcome> {
     await db.query("update places set checked_at = now(), hidden = true, closed = true where id = $1", [row.id]);
     return "closed";
   }
-  const sessions: Session[] = site.sessions.flatMap((s) => {
-    const day = dayIndex(s.day);
-    const start = clockTime(s.start);
-    return day == null || !start ? [] : [{ day, start, end: clockTime(s.end) }];
-  });
+  const sessions = uniqueSessions(
+    site.sessions.flatMap((s): Session[] => {
+      const day = dayIndex(s.day);
+      const start = clockTime(s.start);
+      return day == null || !start ? [] : [{ day, start, end: clockTime(s.end) }];
+    }),
+  );
   if (!site.schedule && !sessions.length) {
-    // The site doesn't say; keep what the search found, unconfirmed.
-    await db.query("update places set checked_at = now(), blurb = coalesce(blurb, $2) where id = $1", [row.id, site.blurb]);
+    // The site doesn't say. Keep what a search found, unconfirmed; but a schedule an earlier
+    // check "confirmed" from this site no longer stands.
+    await db.query(
+      `update places set checked_at = now(), blurb = coalesce(blurb, $2),
+         sessions = case when confirmed then '[]'::jsonb else sessions end,
+         schedule = case when confirmed then null else schedule end, confirmed = false
+       where id = $1`,
+      [row.id, site.blurb],
+    );
     return "silent";
   }
   await db.query(

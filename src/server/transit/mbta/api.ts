@@ -64,7 +64,10 @@ export async function fetchAlerts(): Promise<Alert[]> {
 export async function fetchStopCoords(ids: string[]): Promise<Map<string, { lat: number; lon: number }>> {
   const out = new Map<string, { lat: number; lon: number }>();
   if (!ids.length) return out;
-  const json = await get(`/stops?filter[id]=${ids.slice(0, 100).join(",")}&fields[stop]=latitude,longitude`);
-  for (const s of json.data) out.set(s.id, { lat: s.attributes.latitude, lon: s.attributes.longitude });
+  // The API takes up to 100 ids per request; alerts on long bus detours can name more.
+  for (let i = 0; i < ids.length; i += 100) {
+    const json = await get(`/stops?filter[id]=${ids.slice(i, i + 100).join(",")}&fields[stop]=latitude,longitude`);
+    for (const s of json.data) out.set(s.id, { lat: s.attributes.latitude, lon: s.attributes.longitude });
+  }
   return out;
 }

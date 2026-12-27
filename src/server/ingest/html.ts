@@ -24,11 +24,17 @@ export function htmlToText(html: string, baseUrl: string): { text: string; links
   const seen = new Map<string, number>();
   s = s.replace(/<a\b[^>]*href="([^"#][^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
     const text = inner.replace(/<[^>]+>/g, " ").trim();
-    if (text.length < 3 || /^(javascript|mailto|tel):/i.test(href)) return ` ${text} `;
-    let abs = href;
+    if (text.length < 3) return ` ${text} `;
+    // Only web links, judged after decoding and resolving ("&#106;avascript:" and " javascript:"
+    // are javascript: links too; so are data:, mailto: and the rest).
+    let abs: string;
     try {
-      abs = new URL(decode(href), baseUrl).toString();
-    } catch {}
+      const u = new URL(decode(href).trim(), baseUrl);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return ` ${text} `;
+      abs = u.toString();
+    } catch {
+      return ` ${text} `;
+    }
     // Listings often link the same event several times (image, title, hidden microdata).
     const key = abs.replace(/^https?:\/\//, "");
     if (seen.has(key)) return ` ${text} `;

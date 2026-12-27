@@ -52,3 +52,11 @@ test("theme colors become the CSS variables the styles use", () => {
   assert.match(css, /^:root\{--background:#f1f2f4;.*--brand:#1c2430;\}@media \(prefers-color-scheme: dark\)\{:root\{--background:#0e1116;/);
   assert.match(css, /color-scheme:dark/);
 });
+
+test("every Milan venue's stations are in the metro timetable", async () => {
+  const { venues } = await import("@/cities/milan/venues");
+  const metro = (await import("@/cities/milan/metro.json")).default as { stations: { id: string }[] };
+  const ids = new Set(metro.stations.map((s) => s.id));
+  for (const v of venues)
+    for (const s of [v.main, ...v.alternatives]) assert.ok(ids.has(s.id), `${v.name}: station "${s.id}" isn't in metro.json`);
+});

@@ -59,11 +59,14 @@ export async function notifySurges(db: Db, pulse: Pulse, now = new Date()): Prom
           : s.unlisted?.cause
             ? ` · Not on any calendar: ${s.unlisted.cause}`
             : "";
-      const ok = await sendOnce(db, `surge:${s.id}:${today}:${subKey(sub)}`, sub, {
+      // Keyed by the place, not the surge's id: the same place can come back under another
+      // cell, or as an alert instead of a cell, and shouldn't alert again the same day.
+      const place = s.place.toLowerCase();
+      const ok = await sendOnce(db, `surge:${place}:${today}:${subKey(sub)}`, sub, {
         title: `${KIND_TITLE[s.kind]}: ${s.place}`,
         body: `${s.reasons[0]}${extra}`,
         url: cityPath(),
-        tag: `surge:${s.id}`,
+        tag: `surge:${place}`,
       });
       if (ok) {
         forSub++;
