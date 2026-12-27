@@ -66,6 +66,7 @@ stubFetch(
 [
   {"name": "Life Drawing Boston", "kind": "art", "blurb": "Relaxed figure drawing, supplies and snacks included", "address": "72 Joy St, Somerville", "neighborhood": "Somerville", "url": "https://www.lifedrawingboston.com/", "schedule": "Mon–Wed 6:30–9:30 PM, $20 at the door", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}, {"day": "Tuesday", "start": "6:30 PM", "end": "9 PM"}]},
   {"name": "Artisans Asylum", "kind": "making", "blurb": "Open shop nights and woodworking classes", "address": null, "neighborhood": "Allston", "url": "https://artisansasylum.com", "schedule": "Thursdays 7 PM open studio", "sessions": [{"day": "Thu", "start": "19:00", "end": null}]},
+  {"name": "Saturday Sketch Club", "kind": "art", "blurb": "Weekend sketching", "address": null, "neighborhood": "Somerville", "url": "https://lifedrawingboston.com", "schedule": "Saturdays 10 AM", "sessions": [{"day": "Sat", "start": "10:00", "end": null}]},
   {"name": "", "kind": "art"},
   {"name": "Broken", "sessions": [{"day": "Someday", "start": "late"}]}
 ]
@@ -89,8 +90,8 @@ test("the weekly refresh builds a catalog from the map and the web", async () =>
   assert.equal(summary.rated, 3);
   assert.equal(summary.kept, 1, "the famous museum and the chain stay out");
   assert.equal(themes.length, 3, "three themes a week");
-  assert.equal(summary.found, 2, "entries with no name, or nothing to find them by, are dropped");
-  assert.equal(summary.added, 1, "Artisan's Asylum was already on the map; the web adds its schedule");
+  assert.equal(summary.found, 3, "entries with no name, or nothing to find them by, are dropped");
+  assert.equal(summary.added, 2, "Artisan's Asylum was already on the map; the web adds its schedule");
   assert.deepEqual(summary.errors, []);
 
   // A second run the same week doesn't re-read the map, re-rate, or repeat the same themes.
@@ -115,6 +116,8 @@ test("the Places tab lists them best first, and a thumbs down hides one", async 
   assert.ok(!names.includes("Bowlero"));
   assert.ok(!names.includes("Broken"));
   const drawing = places.find((p) => p.name === "Life Drawing Boston")!;
+  // Another session on the same website is its own entry, not an overwrite.
+  assert.ok(names.includes("Saturday Sketch Club"));
   assert.equal(drawing.schedule, "Mon–Wed 6:30–9:30 PM, $20 at the door");
   assert.deepEqual(drawing.sessions, [
     { day: 1, start: "18:30", end: "21:30" },

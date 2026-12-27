@@ -120,13 +120,18 @@ export function urlKey(url: string | null): string | null {
   }
 }
 
-/** The same place: same website, or a matching name within a few hundred meters (or no location to compare). */
+/**
+ * The same place: same website, or a matching name within a few hundred meters (or no
+ * location to compare). With `sameSite: false`, a shared website isn't enough: one venue's
+ * site can host several regular sessions (a Monday open mic and a Wednesday poetry slam).
+ */
 export function samePlace(
   a: { name: string; url: string | null; lat: number | null; lon: number | null },
   b: { name: string; url: string | null; lat: number | null; lon: number | null },
+  sameSite = true,
 ): boolean {
   const ua = urlKey(a.url);
-  if (ua && ua === urlKey(b.url)) return true;
+  if (sameSite && ua && ua === urlKey(b.url)) return true;
   const ta = titleTokens(a.name);
   const tb = titleTokens(b.name);
   if (!ta.size || !tb.size) return false;
@@ -151,12 +156,13 @@ export function slug(name: string): string {
  * duplicate. Returns how many were new.
  */
 export async function saveFound(db: Db, found: FoundPlace[], interest: number): Promise<number> {
-  const existing = await db.query<{ id: string; name: string; url: string | null; lat: number | null; lon: number | null }>(
-    "select id, name, url, lat, lon from places",
+  const existing = await db.query<{ id: string; name: string; url: string | null; lat: number | null; lon: number | null; source: string }>(
+    "select id, name, url, lat, lon, source from places",
   );
   let added = 0;
   for (const f of found) {
-    const match = existing.find((e) => samePlace(e, f));
+    // A web find takes over a map entry with its website, but two web finds need matching names.
+    const match = existing.find((e) => samePlace(e, f, e.source === "osm"));
     if (match) {
       await db.query(
         `update places set blurb = coalesce($2, blurb), schedule = coalesce($3, schedule),
@@ -176,7 +182,7 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
     );
     if (inserted.length) {
       added++;
-      existing.push({ id, name: f.name, url: f.url, lat: f.lat, lon: f.lon });
+      existing.push({ id, name: f.name, url: f.url, lat: f.lat, lon: f.lon, source: "web" });
     }
   }
   return added;
