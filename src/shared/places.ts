@@ -36,6 +36,8 @@ export interface Place {
   url: string | null;
   schedule: string | null;
   sessions: Session[];
+  /** The schedule was read off the place's own website (otherwise it's from a web search). */
+  confirmed: boolean;
   /** Found in the last two weeks. */
   isNew: boolean;
   distanceKm?: number;

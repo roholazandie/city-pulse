@@ -308,6 +308,16 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
        )`,
     ],
   },
+  {
+    id: 8,
+    name: "places checked against their own sites",
+    statements: [
+      // When the place's own website was last read, and whether it confirmed the schedule
+      // (web searches get times and prices wrong now and then).
+      `alter table places add column if not exists checked_at timestamptz`,
+      `alter table places add column if not exists confirmed boolean not null default false`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

@@ -1,6 +1,7 @@
 # Refreshes the Places tab once a week (Sunday morning, 9 AM Eastern): re-reads
 # OpenStreetMap, has the model screen new places, and runs a few themed web searches for
-# small spots no map lists. Only cities with a places catalog (Boston for now).
+# small spots no map lists, then checks places' schedules against their own websites. Only
+# cities with a places catalog (Boston for now).
 # Run it by hand from the Actions tab ("Run workflow"); the first runs screen the backlog.
 # Uses the same COLLECT_URL and CRON_SECRET repo secrets as collect.yml.
 name: discover-places
@@ -8,6 +9,12 @@ on:
   schedule:
     - cron: "0 14 * * 0"
   workflow_dispatch:
+    inputs:
+      step:
+        description: "What to run (manual runs)"
+        type: choice
+        options: [all, verify]
+        default: all
 jobs:
   discover:
     strategy:
@@ -15,7 +22,9 @@ jobs:
       matrix:
         city: [boston]
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
+      - if: inputs.step != 'verify'
+        run: curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
       - run: |
-          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
+          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}&step=verify"

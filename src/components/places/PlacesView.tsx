@@ -181,7 +181,12 @@ function PlaceRow({
           {p.isNew && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.1em] text-pick">New</span>}
         </div>
         {p.blurb && <p className="text-[14px] leading-relaxed">{p.blurb}</p>}
-        {p.schedule && <p className="font-mono text-xs text-muted">{p.schedule}</p>}
+        {p.schedule && (
+          <p className="font-mono text-xs text-muted">
+            {p.schedule}
+            {!p.confirmed && <span className="font-sans"> · unconfirmed, check their site</span>}
+          </p>
+        )}
         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
           <span>{PLACE_KIND_LABEL[p.kind]}</span>
           {where && <span className="normal-case tracking-normal">{where}</span>}

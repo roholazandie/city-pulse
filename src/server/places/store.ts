@@ -21,6 +21,7 @@ interface Row {
   schedule: string | null;
   sessions: Session[];
   interest: number | null;
+  confirmed: boolean;
   first_seen: Date;
 }
 
@@ -36,6 +37,7 @@ const toPlace = (r: Row, now: Date): Place => ({
   url: r.url,
   schedule: r.schedule,
   sessions: r.sessions ?? [],
+  confirmed: r.confirmed,
   isNew: now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000,
 });
 
@@ -47,7 +49,7 @@ const toPlace = (r: Row, now: Date): Place => ({
 export async function listPlaces(db: Db, device: string | null, now = new Date()): Promise<Place[]> {
   const [rows, votes] = await Promise.all([
     db.query<Row>(
-      `select id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, interest, first_seen
+      `select id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, interest, confirmed, first_seen
        from places where not hidden and interest >= ${MIN_INTEREST}`,
     ),
     db.query<{ device: string; place_id: string; vote: number; kind: string | null }>(
@@ -165,8 +167,10 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
     const match = existing.find((e) => samePlace(e, f, e.source === "osm"));
     if (match) {
       await db.query(
-        `update places set blurb = coalesce($2, blurb), schedule = coalesce($3, schedule),
-           sessions = case when $4::text::jsonb = '[]'::jsonb then sessions else $4::text::jsonb end,
+        // A schedule confirmed on the place's own site beats a later search's version.
+        `update places set blurb = coalesce($2, blurb),
+           schedule = case when confirmed then schedule else coalesce($3, schedule) end,
+           sessions = case when confirmed or $4::text::jsonb = '[]'::jsonb then sessions else $4::text::jsonb end,
            url = coalesce(url, $5), address = coalesce(address, $6), neighborhood = coalesce(neighborhood, $7),
            kind = $8, interest = greatest(coalesce(interest, 0), $9), hidden = false, last_seen = now()
          where id = $1`,

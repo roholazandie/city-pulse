@@ -210,6 +210,33 @@ End your answer with a JSON array in a \`\`\`json block, one object per place (u
 {"name": "...", "kind": one of ${PLACE_KINDS.map((k) => `"${k}"`).join(", ")}, "blurb": "one line, max 100 chars, in English", "address": "street address or null", "neighborhood": "or null", "url": "its own website or null", "schedule": "how it runs for a person, e.g. Mon–Wed 6:30–9:30 PM, $20 drop-in; or null", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}]}
 sessions lists the weekly regular times if there are any (else []). Never invent places, addresses or URLs; leave out anything you couldn't verify.`;
 
+const SiteSchedule = z.object({
+  about: z.boolean().describe("The pages are this place's own site (or a page about it) and loaded properly"),
+  closed: z.boolean().describe("The pages say it has closed for good or the program has ended"),
+  schedule: z
+    .string()
+    .nullable()
+    .describe("How it runs, for a person, max 120 chars: days, times, price, booking; null if the pages don't say"),
+  sessions: z
+    .array(z.object({ day: z.enum(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]), start: z.string().describe("HH:MM, 24h"), end: z.string().nullable() }))
+    .describe("Regular weekly sessions or open hours for drop-ins, as stated; [] if none are stated"),
+  blurb: z.string().nullable().describe("One line on what you do there, max 100 chars, in English; null if unclear"),
+});
+export type SiteSchedule = z.infer<typeof SiteSchedule>;
+
+const SITE_SCHEDULE_SYSTEM = () => `You read a place's own website to confirm how it runs, for a personal "places worth knowing in ${currentCity().name}" app. Use only what the pages say; never fill gaps from memory or from the schedule you were given (it came from a web search and may be wrong). When the site states regular weekly times (classes, drop-in nights, open studio hours, meetups), list them as sessions; ignore one-off dated events. Times are local; write 24h HH:MM. If the pages don't state a schedule, schedule is null and sessions is [].`;
+
+/** Reads the text of a place's own pages for its regular schedule (no web search). */
+export async function readSiteSchedule(name: string, known: string | null, pages: string, usage: Usage): Promise<SiteSchedule> {
+  const user = `Place: ${name}
+Schedule from a web search (unverified): ${known ?? "none"}
+
+<pages>
+${pages}
+</pages>`;
+  return parse(SiteSchedule, SITE_SCHEDULE_SYSTEM(), user, "low", usage);
+}
+
 /** Asks the model to search the web for places on a theme; returns its text, ending in a JSON block. */
 export async function discoverPlaces(theme: string, known: string[], usage: Usage, maxSearches = 4): Promise<string> {
   const question = `Theme: ${theme}

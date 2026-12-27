@@ -55,6 +55,24 @@ stubFetch(
         }),
       );
     }
+    if (system.includes("read a place's own website")) {
+      if (!user.includes("Place: Life Drawing Boston")) return claude(JSON.stringify({ about: false, closed: false, schedule: null, sessions: [], blurb: null }));
+      // The calendar subpage was read too.
+      assert.match(user, /Wednesdays, 630 - 9/);
+      return claude(
+        JSON.stringify({
+          about: true,
+          closed: false,
+          schedule: "Mon 6:30–9:30 PM, Tue & Wed 6:30–9 PM; $20 at the door, supplies included",
+          sessions: [
+            { day: "Mon", start: "18:30", end: "21:30" },
+            { day: "Tue", start: "18:30", end: "21:00" },
+            { day: "Wed", start: "18:30", end: "21:00" },
+          ],
+          blurb: null,
+        }),
+      );
+    }
     if (system.includes("You find lasting places")) {
       assert.equal(body.tools[0].type, "web_search_20250305");
       const theme = user.match(/^Theme: (.+)$/m)![1];
@@ -74,6 +92,19 @@ stubFetch(
         3,
       );
     }
+    return undefined;
+  },
+  (url) => {
+    if (url.hostname.endsWith("lifedrawingboston.com") && url.pathname === "/")
+      return new Response(
+        `<html><body><h1>We don't care what your drawings look like.</h1><a href="/calendar">Calendar</a><a href="/ethos">Ethos</a></body></html>`,
+        { headers: { "content-type": "text/html" } },
+      );
+    if (url.hostname.endsWith("lifedrawingboston.com") && url.pathname === "/calendar")
+      return new Response(`<p>Mondays, 630- 930</p><p>Tuesdays, 630 - 9</p><p>Wednesdays, 630 - 9</p><p>$20 at the door</p>`, {
+        headers: { "content-type": "text/html" },
+      });
+    if (url.hostname.includes("artisansasylum.com")) return new Response("down", { status: 503 });
     return undefined;
   },
   (url) =>
@@ -141,6 +172,26 @@ test("the Places tab lists them best first, and a thumbs down hides one", async 
   assert.ok(!after.places.some((p) => p.id === asylum.id), "not for me hides it");
   assert.equal(after.votes[asylum.id], -1);
   assert.equal((await vote("x", 5)).status, 400);
+});
+
+test("schedules are checked against the place's own website", async () => {
+  const { GET } = await import("@/app/api/discover/route");
+  const res = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();
+  assert.equal(res.changed, 1, "the search's Mon/Tue schedule is replaced by the site's");
+  // Artisan's Asylum's site is down, and the sketch club isn't on the page it links to: both
+  // keep the search's schedule, unconfirmed.
+  assert.equal(res.unreachable, 2);
+  const { GET: list } = await import("@/app/api/places/route");
+  const { places } = await (await list(new Request("http://app/api/places"))).json();
+  const drawing = places.find((p: { name: string }) => p.name === "Life Drawing Boston");
+  assert.equal(drawing.confirmed, true);
+  assert.equal(drawing.schedule, "Mon 6:30–9:30 PM, Tue & Wed 6:30–9 PM; $20 at the door, supplies included");
+  assert.equal(drawing.sessions.length, 3);
+  assert.equal(places.find((p: { name: string }) => p.name === "Artisan's Asylum").confirmed, false);
+
+  // Checked places wait a month before the next check.
+  const again = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();
+  assert.equal(again.checked, 0);
 });
 
 test("cities without a places catalog get an empty list and no refresh", async () => {
