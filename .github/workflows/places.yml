@@ -27,5 +27,7 @@ jobs:
       - if: inputs.step != 'verify'
         run: |
           curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
-      - run: |
+      # Checked even when the refresh failed: the two are independent.
+      - if: always()
+        run: |
           curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}&step=verify"

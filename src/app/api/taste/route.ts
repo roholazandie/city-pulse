@@ -1,4 +1,5 @@
 import { getDb } from "@/server/db/client";
+import { noteVoter } from "@/server/events/owners";
 import { setMuted, tasteFor, vote } from "@/server/events/taste";
 import { badRequest, forCity, isDevice, readJson, serverError } from "@/server/http";
 import { CATEGORIES } from "@/server/ingest/llm";
@@ -20,6 +21,7 @@ async function handlePost(request: Request) {
   if (!isDevice(b.device)) return badRequest("invalid device");
   try {
     const db = await getDb();
+    await noteVoter(db, b.device);
     if (Array.isArray(b.muted)) {
       const known = new Set<string>(CATEGORIES);
       await setMuted(db, b.device, [

@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { getDb, insertMany, type Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { localDate } from "@/shared/geo";
-import { addDays, cityDateTime, cityTime, longDay, tz } from "@/shared/time";
+import { addDays, cityDateTime, cityInstant, cityTime, longDay, tz } from "@/shared/time";
 import { fetchWeather } from "@/server/feeds/weather";
+import { BY_OWNER } from "@/server/events/owners";
 import { tasteSummary } from "@/server/events/taste";
 import { geocodeEvents, saveSuggestion, venuesNeedingAddress } from "@/server/ingest/geocode";
 import { chunk } from "@/server/ingest/html";
@@ -21,6 +22,8 @@ import { listingPages, readPage, readTicketmaster, type Page, type PageContent }
 // Long lists make the model skip entries; ~12k characters (about 60 listings) keeps it thorough.
 const CHUNK_CHARS = 12_000;
 const LLM_CONCURRENCY = 12;
+// Of the route's 300 s: extraction first, the rest for curation, addresses and geocoding.
+const EXTRACT_BUDGET_MS = 170_000;
 // Venue lookups mostly happen during collections; the daily run adds a longer pass.
 const GEOCODE_BUDGET_MS = 40_000;
 const ADDRESS_BATCH = 60;
@@ -152,7 +155,13 @@ async function extractPage(
   const results = await Promise.all(
     parts.map((part) => run(() => extractEvents(page.source, page.url, page.dates, part, usage))),
   );
-  const found = results.flat().map((e) => ({ ...e, url: resolveLink(e.url, e.title, content) }));
+  const found = results.flat().flatMap((e) => {
+    // Absolute instants from here on, read as the city's local time (see cityInstant).
+    const start = cityInstant(e.start);
+    if (!start) return [];
+    const end = cityInstant(e.end);
+    return [{ ...e, start: start.toISOString(), end: end && end > start ? end.toISOString() : null, url: resolveLink(e.url, e.title, content) }];
+  });
 
   // Keep what earlier runs found on this page too: one pass can miss listings that another
   // catches. Only for the dates this page still covers, so fixed-URL feeds don't pile up
@@ -219,8 +228,13 @@ export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<Ing
     return r.value ? [{ page, content: r.value }] : [];
   });
 
-  // Pages run concurrently; every chunk from every page shares one limit on model calls.
-  const run = gate(LLM_CONCURRENCY);
+  // Pages run concurrently; every chunk from every page shares one limit on model calls. Past
+  // the extraction deadline, chunks still waiting are skipped (their page is read again next
+  // run), so curation, geocoding and the digest still fit in the function's time.
+  const gated = gate(LLM_CONCURRENCY);
+  const extractUntil = Date.now() + EXTRACT_BUDGET_MS;
+  const run = <T>(fn: () => Promise<T>) =>
+    gated(() => (Date.now() > extractUntil ? Promise.reject(new Error("out of time; read again next run")) : fn()));
   const extracted = await Promise.all(
     work.map(async ({ page, content }) => {
       try {
@@ -326,8 +340,15 @@ export async function ingestEvents({ fresh = false as Fresh } = {}): Promise<Ing
     }
   }
 
-  // One batched upsert instead of a query per event.
-  const dirty = pool.filter((p) => p.dirty).map((p) => p.row);
+  // One batched upsert instead of a query per event. An upsert can't touch a row twice, so
+  // two entries that came out with the same id (same day, time and title words) become one.
+  const byId = new Map<string, EventRow>();
+  for (const { row } of pool.filter((p) => p.dirty)) {
+    const seen = byId.get(row.id);
+    if (!seen) byId.set(row.id, row);
+    else for (const s of row.sources) if (!seen.sources.some((x) => x.source === s.source && x.url === s.url)) seen.sources.push(s);
+  }
+  const dirty = [...byId.values()];
   await insertMany(
     db,
     `insert into events (id, title, start_at, end_at, all_day, venue, address, neighborhood, url, price, category,
@@ -399,7 +420,7 @@ async function curate(db: Db, now: Date, dates: string[], summary: IngestSummary
   // Muted categories and thumbed-down events are never offered; likes and dislikes steer the rest.
   const taste = await tasteSummary(db);
   const disliked = new Set(
-    (await db.query<{ event_id: string }>("select event_id from event_feedback where vote < 0")).map((r) => r.event_id),
+    (await db.query<{ event_id: string }>(`select event_id from event_feedback where vote < 0 and ${BY_OWNER}`)).map((r) => r.event_id),
   );
 
   const results = await mapLimit(dates, 4, async (date) => {

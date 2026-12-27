@@ -1,4 +1,5 @@
 import "server-only";
+import { BY_OWNER } from "@/server/events/owners";
 import type { Db } from "@/server/db/client";
 import { eventsByIds, type PulseEvent } from "@/server/events/store";
 import { tasteSummary } from "@/server/events/taste";
@@ -90,7 +91,7 @@ export async function makePlan(
        and start_at >= greatest($2::timestamptz, (($1::date)::timestamp + interval '17 hours') at time zone '${tz()}')
        and start_at < (($1::date + 1)::timestamp + interval '2 hours') at time zone '${tz()}'
        and not all_day
-       and id not in (select event_id from event_feedback where vote < 0)
+       and id not in (select event_id from event_feedback where vote < 0 and ${BY_OWNER})
      order by pick_rank asc nulls last, interest desc nulls last
      limit ${CANDIDATES}`,
     [date, now],

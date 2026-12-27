@@ -21,3 +21,13 @@ test("a page with a rotated promo slot counts as unchanged", () => {
   assert.ok(!nearlySame(prev, prev.slice(10)));
   assert.ok(!nearlySame(null, prev));
 });
+
+test("titles in any script, with accents, or of only filler still have words to match on", () => {
+  assert.deepEqual([...titleTokens("Björk")], ["bjork"]);
+  assert.ok(similar(titleTokens("Björk"), titleTokens("Bjork")));
+  assert.deepEqual([...titleTokens("春节庙会")], ["春节庙会"]);
+  assert.ok(titleTokens("Live!").size > 0);
+  assert.ok(!similar(titleTokens("Live!"), titleTokens("春节庙会")));
+  assert.ok(similar(titleTokens("Live!"), titleTokens("LIVE")));
+  assert.equal(titleTokens("!!!").size, 1);
+});

@@ -18,8 +18,10 @@ async function handleGet(request: Request) {
   const params = new URL(request.url).searchParams;
   if ([...params.keys()].some((k) => k !== "force" && k !== "city")) return badRequest("unknown parameter");
   try {
+    // A skipped snapshot (a page load took one moments ago, or one is running) still gets the
+    // follow-ups: alerts are sent once per key, so running them again is harmless, and
+    // skipping them would lose a cycle's alerts (exit tips only have a 30-minute window).
     const result = await collect({ force: params.has("force") });
-    if (result.skipped) return Response.json(result);
 
     // Each follow-up is independent: one failing shouldn't lose the snapshot or the others.
     const db = await getDb();
@@ -32,7 +34,7 @@ async function handleGet(request: Request) {
         return null;
       }
     };
-    const pulse = await step("pulse", () => getPulse());
+    const pulse = await step("pulse", () => getPulse(undefined, { refresh: false }));
     const unlisted = pulse
       ? await step("unlisted", async () => {
           const tracked = await trackUnlisted(db, pulse.surges, new Date(pulse.collectedAt ?? result.ts));

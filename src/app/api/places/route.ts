@@ -1,5 +1,6 @@
 import { currentCity } from "@/cities";
 import { getDb } from "@/server/db/client";
+import { noteVoter } from "@/server/events/owners";
 import { badRequest, forCity, isDevice, pointFromQuery, readJson, serverError } from "@/server/http";
 import { listPlaces, placeVotes, regularsOn, votePlace } from "@/server/places/store";
 import { distanceKm } from "@/shared/geo";
@@ -42,7 +43,9 @@ async function handlePost(request: Request) {
   if (typeof b.placeId !== "string" || b.placeId.length > 120 || !(b.vote === 1 || b.vote === -1 || b.vote === 0))
     return badRequest("send placeId and vote");
   try {
-    await votePlace(await getDb(), b.device, b.placeId, b.vote);
+    const db = await getDb();
+    await noteVoter(db, b.device);
+    await votePlace(db, b.device, b.placeId, b.vote);
     return Response.json({ ok: true });
   } catch (err) {
     return serverError("places", err);

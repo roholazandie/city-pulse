@@ -1,5 +1,6 @@
 import "server-only";
 import type { Db } from "@/server/db/client";
+import { BY_OWNER } from "@/server/events/owners";
 
 export interface Taste {
   votes: Record<string, 1 | -1>;
@@ -37,16 +38,16 @@ export async function setMuted(db: Db, device: string, muted: string[]) {
 }
 
 /**
- * What the curator should know about the reader, pooled across their devices (this is a
- * personal app): recent likes and dislikes, and categories they never want picked.
+ * What the curator should know about the reader, pooled across the owner's devices (this is
+ * a personal app): recent likes and dislikes, and categories they never want picked.
  */
 export async function tasteSummary(db: Db): Promise<{ muted: Set<string>; text: string | null }> {
   const [rows, prefs] = await Promise.all([
     db.query<{ vote: number; title: string; category: string | null }>(
       `select vote, title, category from event_feedback
-       where created_at > now() - interval '120 days' order by created_at desc limit 80`,
+       where ${BY_OWNER} and created_at > now() - interval '120 days' order by created_at desc limit 80`,
     ),
-    db.query<{ muted: string[] }>("select muted from taste"),
+    db.query<{ muted: string[] }>(`select muted from taste where ${BY_OWNER}`),
   ]);
   const muted = new Set(prefs.flatMap((p) => p.muted));
   const list = (v: number) =>

@@ -25,6 +25,12 @@ export const env = {
   /** NYC: MTA Bus Time key (register.developer.obanyc.com), for bus positions and crowding. Optional. */
   mtaBusTimeKey: () => read("MTA_BUSTIME_KEY"),
   tomtomKey: () => read("TOMTOM_API_KEY"),
+  /** The owner's device ids, comma-separated, whose taste shapes picks for everyone. Optional. */
+  ownerDevices: () =>
+    (read("OWNER_DEVICES") ?? "")
+      .split(",")
+      .map((d) => d.trim())
+      .filter((d) => /^[0-9a-f-]{36}$/.test(d)),
   ticketmasterKey: () => read("TICKETMASTER_API_KEY"),
   vapidPublicKey: () => read("VAPID_PUBLIC_KEY"),
   vapidPrivateKey: () => read("VAPID_PRIVATE_KEY"),

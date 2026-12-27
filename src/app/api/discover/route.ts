@@ -19,7 +19,7 @@ async function handleGet(request: Request) {
     if (new URL(request.url).searchParams.get("step") === "verify") {
       const usage: Usage = { calls: 0, input: 0, output: 0 };
       if (!currentCity().placesCatalog) return Response.json({ checked: 0, usage });
-      return Response.json({ ...(await verifyPlaces(db, 270_000, usage)), usage });
+      return Response.json({ ...(await verifyPlaces(db, 250_000, usage)), usage });
     }
     return Response.json(await refreshPlaces(db));
   } catch (err) {

@@ -80,6 +80,15 @@ export async function latestComplete(db: Db): Promise<Date | null> {
   return row?.ts ? new Date(row.ts) : null;
 }
 
+/**
+ * The newest snapshot attempt, complete or not. Pacing goes by this: while a feed is down,
+ * every attempt is incomplete, and pacing by the last complete one would retry on every call.
+ */
+export async function latestAttempt(db: Db): Promise<Date | null> {
+  const [row] = await db.query<{ ts: Date | null }>("select max(ts) as ts from collections");
+  return row?.ts ? new Date(row.ts) : null;
+}
+
 /** Takes one snapshot of the city: bikes, transit, alerts and (optionally) road traffic. */
 export async function collect({ force = false } = {}): Promise<CollectResult> {
   const db = await getDb();
@@ -88,7 +97,7 @@ export async function collect({ force = false } = {}): Promise<CollectResult> {
   if (!(await lock(db, token))) return { ts: now.toISOString(), skipped: true, errors: [] };
   try {
     if (!force) {
-      const last = await latestComplete(db);
+      const last = await latestAttempt(db);
       if (last && now.getTime() - last.getTime() < MIN_INTERVAL_MS) {
         return { ts: last.toISOString(), skipped: true, errors: [] };
       }

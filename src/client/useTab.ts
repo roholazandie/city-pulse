@@ -18,7 +18,9 @@ export function useTab(): [Tab, (t: Tab) => void] {
   );
   const tab: Tab = hash === "events" || hash === "places" || hash === "map" ? hash : "surges";
   const setTab = (t: Tab) => {
-    history.replaceState(null, "", t === "surges" ? window.location.pathname : `#${t}`);
+    // Keep the query (?city=nyc from a notification): only the hash says which tab is open.
+    const { pathname, search } = window.location;
+    history.replaceState(null, "", t === "surges" ? pathname + search : `${pathname}${search}#${t}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
   return [tab, setTab];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clockTime, dayIndex, sessionTime } from "@/shared/places";
+import { clockTime, dayIndex, instagramHandle, sessionTime } from "@/shared/places";
 
 test("reads weekdays and clock times the way people write them", () => {
   assert.equal(dayIndex("Mon"), 1);
@@ -15,4 +15,13 @@ test("reads weekdays and clock times the way people write them", () => {
   assert.equal(clockTime("25:00"), null);
   assert.equal(sessionTime("18:30"), "6:30 PM");
   assert.equal(sessionTime("09:00"), "9 AM");
+});
+
+test("reads Instagram usernames from handles and links", () => {
+  assert.equal(instagramHandle("@Life.Drawing"), "life.drawing");
+  assert.equal(instagramHandle("https://www.instagram.com/lifedrawingboston/?hl=en"), "lifedrawingboston");
+  assert.equal(instagramHandle("instagram.com/the_loov"), "the_loov");
+  assert.equal(instagramHandle("https://www.instagram.com/p/C0abc123/"), null, "a post, not an account");
+  assert.equal(instagramHandle("not a handle!"), null);
+  assert.equal(instagramHandle(null), null);
 });

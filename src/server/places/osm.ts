@@ -1,6 +1,6 @@
 import "server-only";
 import { currentCity } from "@/cities";
-import type { PlaceKind } from "@/shared/places";
+import { instagramHandle, type PlaceKind } from "@/shared/places";
 
 /**
  * The broad, free base of the places catalog: everything OpenStreetMap knows in the city
@@ -40,6 +40,7 @@ export interface OsmPlace {
   lat: number;
   lon: number;
   url: string | null;
+  instagram: string | null;
   address: string | null;
   /** The tags that tell the model what the place is. */
   tags: Record<string, string>;
@@ -79,6 +80,11 @@ export function parseOverpass(json: {
     if (!tags.name || lat == null || lon == null) continue;
     // Natural crags and boulders tagged with a sport aren't places you walk into.
     if (tags.natural || tags.climbing) continue;
+    const listed = (tags.website ?? tags["contact:website"] ?? "").split(";")[0].trim();
+    // "www.example.org" without a scheme would be a relative link and an unfetchable page.
+    const website = !listed ? null : /^https?:\/\//i.test(listed) ? listed : `https://${listed}`;
+    // Some list their Instagram as their website.
+    const websiteIsInstagram = !!website && /instagram\.com/i.test(website);
     const street = [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ");
     out.push({
       id: `osm:${e.type}/${e.id}`,
@@ -86,7 +92,8 @@ export function parseOverpass(json: {
       kind: kindOf(tags),
       lat,
       lon,
-      url: (tags.website ?? tags["contact:website"] ?? "").split(";")[0] || null,
+      url: websiteIsInstagram ? null : website,
+      instagram: instagramHandle(tags["contact:instagram"] ?? tags.instagram) ?? (websiteIsInstagram ? instagramHandle(website) : null),
       address: street ? [street, tags["addr:city"]].filter(Boolean).join(", ") : null,
       tags: Object.fromEntries(Object.entries(tags).filter(([k]) => KEPT_TAGS.test(k))),
     });

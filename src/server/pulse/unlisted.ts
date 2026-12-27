@@ -27,6 +27,8 @@ const MAX_TRACK_PER_SNAPSHOT = 3;
 // Look into a surge once it has held for two snapshots.
 const MIN_HELD_MIN = 8;
 const CHECKS_PER_RUN = 2;
+// At most one web search per collection, and it must finish well inside the route's limit.
+const WEB_TIMEOUT_MS = 30_000;
 // The web search (it costs money) is kept for strong surges that have lasted a while.
 const MIN_WEB_PEAK = 3.5;
 const MIN_WEB_HELD_MIN = 20;
@@ -167,6 +169,7 @@ export async function investigateUnlisted(
     [now, MIN_HELD_MIN],
   );
   const budget = currentCity().webChecksPerDay;
+  let searched = false;
   const usage: Usage = { calls: 0, input: 0, output: 0, searches: 0 };
   let checked = 0;
   let explained = 0;
@@ -180,8 +183,12 @@ export async function investigateUnlisted(
     }
     const heldMin = (new Date(row.last_seen).getTime() - new Date(row.first_seen).getTime()) / 60_000;
     if (row.peak < MIN_WEB_PEAK || heldMin < MIN_WEB_HELD_MIN) continue;
-    if (!budget || !env.anthropicKey() || (await webChecksToday(db, now)) >= budget) continue;
-    const verdict = parseVerdict(await investigateSurge(question(row), usage));
+    if (searched || !budget || !env.anthropicKey() || (await webChecksToday(db, now)) >= budget) continue;
+    // Claim it first: the attempt counts toward the day's budget and isn't picked again even
+    // if the search fails or the function is cut off (it stays "unknown").
+    await settle(db, row.id, now, "web", { cause: null, detail: null, sourceUrl: null });
+    searched = true;
+    const verdict = parseVerdict(await investigateSurge(question(row), usage, WEB_TIMEOUT_MS).catch(() => "CAUSE: NONE"));
     await settle(db, row.id, now, "web", verdict);
     checked++;
     if (verdict.cause) explained++;

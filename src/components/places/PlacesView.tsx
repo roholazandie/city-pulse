@@ -20,6 +20,9 @@ function placeQuery(p: Place, city: { name: string; mapsRegion: string }): strin
   return `${p.name}, ${p.neighborhood ?? city.name}, ${city.mapsRegion}`;
 }
 
+/** Its website, or its Instagram when that's all it has. */
+const placeLink = (p: Place) => p.url ?? (p.instagram ? `https://www.instagram.com/${p.instagram}/` : null);
+
 export function sessionLabel(s: Session): string {
   return s.end ? `${sessionTime(s.start)}–${sessionTime(s.end)}` : sessionTime(s.start);
 }
@@ -171,8 +174,8 @@ function PlaceRow({
       {when && <span className="w-[58px] shrink-0 pt-px font-mono text-xs tabular-nums text-muted">{when}</span>}
       <div className="grid min-w-0 flex-1 gap-1">
         <div className="flex min-w-0 items-baseline gap-2">
-          {p.url ? (
-            <a href={p.url} target="_blank" rel="noreferrer" className="text-[15px] font-medium leading-snug">
+          {placeLink(p) ? (
+            <a href={placeLink(p)!} target="_blank" rel="noreferrer" className="text-[15px] font-medium leading-snug">
               {p.name}
             </a>
           ) : (
@@ -196,6 +199,17 @@ function PlaceRow({
             <PinIcon />
             Map
           </a>
+          {p.instagram && (
+            <a
+              href={`https://www.instagram.com/${p.instagram}/`}
+              target="_blank"
+              rel="noreferrer"
+              className="truncate text-muted hover:text-foreground"
+              title="Their Instagram: where small places post what's on"
+            >
+              @{p.instagram}
+            </a>
+          )}
           {to && here && (
             <button
               onClick={() => setOpen(!open)}
@@ -240,8 +254,8 @@ export function RegularsSection({ date, label }: { date: string; label: string }
           <li key={`${p.id}|${session.start}`} className="flex gap-3 px-4 py-3">
             <span className="w-[58px] shrink-0 pt-px font-mono text-xs tabular-nums text-muted">{sessionTime(session.start)}</span>
             <div className="grid min-w-0 flex-1 gap-1">
-              {p.url ? (
-                <a href={p.url} target="_blank" rel="noreferrer" className="text-[15px] font-medium leading-snug">
+              {placeLink(p) ? (
+                <a href={placeLink(p)!} target="_blank" rel="noreferrer" className="text-[15px] font-medium leading-snug">
                   {p.name}
                 </a>
               ) : (

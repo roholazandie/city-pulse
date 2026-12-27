@@ -3,7 +3,7 @@ import { getDb, pgArray } from "@/server/db/client";
 import { upcomingEvents, type PulseEvent } from "@/server/events/store";
 import { fetchWeather, type Weather } from "@/server/feeds/weather";
 import { readBaselines } from "@/server/pulse/baseline";
-import { collect, latestComplete, readHistory } from "@/server/pulse/collect";
+import { collect, latestAttempt, latestComplete, readHistory } from "@/server/pulse/collect";
 import {
   addAlertSurges,
   cellSurge,
@@ -63,13 +63,16 @@ export interface Pulse {
 const neighborSlots = (slot: number) => [(slot + 47) % 48, slot, (slot + 1) % 48];
 
 /** Everything the app's first screen needs: surges, map cells, city stats, weather, events. */
-export async function getPulse(here?: { lat: number; lon: number }): Promise<Pulse> {
+export async function getPulse(here?: { lat: number; lon: number }, { refresh = true } = {}): Promise<Pulse> {
   const db = await getDb();
   const errors: string[] = [];
 
   // Only snapshots with bike and transit data count; a failed feed shouldn't blank the screen.
+  // A fresh one is taken when the last attempt (complete or not) is stale, so a feed that's
+  // down isn't retried on every request.
   let latest = await latestComplete(db);
-  if (!latest || Date.now() - latest.getTime() > STALE_MS) {
+  const attempted = await latestAttempt(db);
+  if (refresh && (!attempted || Date.now() - attempted.getTime() > STALE_MS)) {
     const res = await collect().catch((err) => ({ errors: [String(err)] }));
     errors.push(...res.errors);
     latest = await latestComplete(db);

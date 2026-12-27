@@ -9,12 +9,14 @@ withTempDb();
 process.env.ANTHROPIC_API_KEY = "test-key";
 
 const searches: string[] = [];
+let searchFails = false;
 stubFetch(
   (url, init) => {
     if (url.hostname !== "api.anthropic.com") return undefined;
     const body = JSON.parse(String(init?.body));
     assert.equal(body.tools[0].type, "web_search_20250305");
     searches.push(String(body.messages[0].content));
+    if (searchFails) return json({ type: "error", error: { type: "api_error", message: "overloaded" } }, 529);
     return json({
       id: "msg_test",
       type: "message",
@@ -155,6 +157,27 @@ test("only the strongest few surges per snapshot are recorded, and none on holid
   assert.equal(await trackUnlisted(db, many, new Date(T0.getTime() + 7 * 86400_000)), 3);
   const cells = await db.query<{ peak: number }>("select peak from unlisted where cell like '7100:%' order by peak desc");
   assert.deepEqual(cells.map((r) => r.peak.toFixed(1)), ["5.0", "4.2", "3.8"]);
+});
+
+test("a failed search still counts toward the day's budget and isn't retried", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const { investigateUnlisted, trackUnlisted } = await import("@/server/pulse/unlisted");
+  const db = await getDb();
+  const day = new Date(T0.getTime() + 2 * 86400_000);
+  const s = surge("7070:-8870", 42.4, -71.05, 4.4);
+  await trackUnlisted(db, [s], day);
+  await trackUnlisted(db, [s], new Date(day.getTime() + 25 * 60_000));
+  searchFails = true;
+  const before = searches.length;
+  const at = new Date(day.getTime() + 26 * 60_000);
+  assert.deepEqual(await investigateUnlisted(db, at), { checked: 1, explained: 0, searches: 0 });
+  assert.equal(searches.length, before + 1, "one attempt, not retried within the run");
+  const [row] = await db.query<{ status: string; checked_by: string }>("select status, checked_by from unlisted where cell = $1", [s.id]);
+  assert.deepEqual([row.status, row.checked_by], ["unknown", "web"]);
+  // The next run doesn't try it again.
+  await investigateUnlisted(db, new Date(at.getTime() + 10 * 60_000));
+  assert.equal(searches.length, before + 1);
+  searchFails = false;
 });
 
 test("cities without a web budget never search", async () => {

@@ -324,6 +324,42 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
     // The first site check listed opening hours as weekly sessions, crowding the Events tab.
     statements: [`update places set checked_at = null where confirmed`],
   },
+  {
+    id: 10,
+    name: "places instagram",
+    // The place's Instagram username: a link in the app, and the way to follow its posts later.
+    statements: [
+      `alter table places add column if not exists instagram text`,
+      // Places whose "website" was their Instagram.
+      `update places set instagram = coalesce(instagram, lower(substring(url from 'instagram\\.com/([A-Za-z0-9._]+)'))), url = null
+       where url ~* 'instagram\\.com'`,
+    ],
+  },
+  {
+    id: 11,
+    name: "places closed",
+    // Closed for good (its own site said so): stays hidden even if a search finds it again.
+    statements: [`alter table places add column if not exists closed boolean not null default false`],
+  },
+  {
+    id: 12,
+    name: "owner devices",
+    // Whose votes shape picks for everyone (see server/events/owners.ts). The devices that
+    // voted before this existed were the owner's.
+    statements: [
+      `create table if not exists owners (device text primary key, added_at timestamptz not null default now())`,
+      `insert into owners (device)
+         select device from event_feedback union select device from taste union select device from place_feedback
+       on conflict do nothing`,
+    ],
+  },
+  {
+    id: 13,
+    name: "geocode clock",
+    // One row, in the main database only in practice: when the next geocoding lookup may go,
+    // shared by every city and server instance (the free services allow ~1 request/second).
+    statements: [`create table if not exists geocode_clock (id int primary key, next_at timestamptz not null)`],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

@@ -1,5 +1,6 @@
 import "server-only";
 import type { Db } from "@/server/db/client";
+import { BY_OWNER } from "@/server/events/owners";
 import { titleTokens } from "@/server/ingest/match";
 import { distanceKm } from "@/shared/geo";
 import { isPlaceKind, type Place, type PlaceKind, type Session } from "@/shared/places";
@@ -18,6 +19,7 @@ interface Row {
   address: string | null;
   neighborhood: string | null;
   url: string | null;
+  instagram: string | null;
   schedule: string | null;
   sessions: Session[];
   interest: number | null;
@@ -35,6 +37,7 @@ const toPlace = (r: Row, now: Date): Place => ({
   address: r.address,
   neighborhood: r.neighborhood,
   url: r.url,
+  instagram: r.instagram,
   schedule: r.schedule,
   sessions: r.sessions ?? [],
   confirmed: r.confirmed,
@@ -49,16 +52,18 @@ const toPlace = (r: Row, now: Date): Place => ({
 export async function listPlaces(db: Db, device: string | null, now = new Date()): Promise<Place[]> {
   const [rows, votes] = await Promise.all([
     db.query<Row>(
-      `select id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, interest, confirmed, first_seen
+      `select id, name, kind, blurb, lat, lon, address, neighborhood, url, instagram, schedule, sessions, interest, confirmed, first_seen
        from places where not hidden and interest >= ${MIN_INTEREST}`,
     ),
-    db.query<{ device: string; place_id: string; vote: number; kind: string | null }>(
-      "select device, place_id, vote, kind from place_feedback",
+    db.query<{ device: string; place_id: string; vote: number; kind: string | null; owner: boolean }>(
+      `select device, place_id, vote, kind, ${BY_OWNER} as owner from place_feedback`,
     ),
   ]);
-  // Kind preferences pool across devices (one person's app); a "not for me" hides it on that device.
+  // Kind preferences pool across the owner's devices (one person's app), plus this device's
+  // own; a "not for me" hides it on that device.
   const kindScore = new Map<string, number>();
-  for (const v of votes) if (v.kind) kindScore.set(v.kind, (kindScore.get(v.kind) ?? 0) + v.vote);
+  for (const v of votes)
+    if (v.kind && (v.owner || v.device === device)) kindScore.set(v.kind, (kindScore.get(v.kind) ?? 0) + v.vote);
   const dropped = new Set(votes.filter((v) => v.device === device && v.vote < 0).map((v) => v.place_id));
   const score = (r: Row) =>
     (r.interest ?? 0) +
@@ -105,6 +110,7 @@ export interface FoundPlace {
   address: string | null;
   neighborhood: string | null;
   url: string | null;
+  instagram: string | null;
   schedule: string | null;
   sessions: Session[];
   lat: number | null;
@@ -123,23 +129,29 @@ export function urlKey(url: string | null): string | null {
 }
 
 /**
- * The same place: same website, or a matching name within a few hundred meters (or no
- * location to compare). With `sameSite: false`, a shared website isn't enough: one venue's
- * site can host several regular sessions (a Monday open mic and a Wednesday poetry slam).
+ * The same place:
+ * - the same Instagram account; or the same website page with at least half the name in
+ *   common (two museums on harvard.edu, or anything on a city's events page, aren't one place);
+ * - or most of the name in common within a few hundred meters; without locations to
+ *   compare, only the very same name ("Saturday Sketch Club" isn't "Sketch Club").
+ * With `sameSite: false` the account and website don't count: one venue can host several
+ * regular sessions (a Monday open mic and a Wednesday poetry slam).
  */
 export function samePlace(
-  a: { name: string; url: string | null; lat: number | null; lon: number | null },
-  b: { name: string; url: string | null; lat: number | null; lon: number | null },
+  a: { name: string; url: string | null; lat: number | null; lon: number | null; instagram?: string | null },
+  b: { name: string; url: string | null; lat: number | null; lon: number | null; instagram?: string | null },
   sameSite = true,
 ): boolean {
-  const ua = urlKey(a.url);
-  if (sameSite && ua && ua === urlKey(b.url)) return true;
+  if (sameSite && a.instagram && a.instagram === b.instagram) return true;
   const ta = titleTokens(a.name);
   const tb = titleTokens(b.name);
   if (!ta.size || !tb.size) return false;
-  const shared = [...ta].filter((t) => tb.has(t)).length;
-  if (shared / Math.min(ta.size, tb.size) < 0.8) return false;
-  if (a.lat == null || a.lon == null || b.lat == null || b.lon == null) return true;
+  const shared = [...ta].filter((t) => tb.has(t)).length / Math.min(ta.size, tb.size);
+  const ua = urlKey(a.url);
+  if (sameSite && ua && ua === urlKey(b.url) && shared >= 0.5) return true;
+  if (shared < 0.8) return false;
+  if (a.lat == null || a.lon == null || b.lat == null || b.lon == null)
+    return ta.size === tb.size && [...ta].every((t) => tb.has(t));
   return distanceKm({ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }) < 0.3;
 }
 
@@ -158,9 +170,15 @@ export function slug(name: string): string {
  * duplicate. Returns how many were new.
  */
 export async function saveFound(db: Db, found: FoundPlace[], interest: number): Promise<number> {
-  const existing = await db.query<{ id: string; name: string; url: string | null; lat: number | null; lon: number | null; source: string }>(
-    "select id, name, url, lat, lon, source from places",
-  );
+  const existing = await db.query<{
+    id: string;
+    name: string;
+    url: string | null;
+    instagram: string | null;
+    lat: number | null;
+    lon: number | null;
+    source: string;
+  }>("select id, name, url, instagram, lat, lon, source from places");
   let added = 0;
   for (const f of found) {
     // A web find takes over a map entry with its website, but two web finds need matching names.
@@ -172,21 +190,23 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
            schedule = case when confirmed then schedule else coalesce($3, schedule) end,
            sessions = case when confirmed or $4::text::jsonb = '[]'::jsonb then sessions else $4::text::jsonb end,
            url = coalesce(url, $5), address = coalesce(address, $6), neighborhood = coalesce(neighborhood, $7),
-           kind = $8, interest = greatest(coalesce(interest, 0), $9), hidden = false, last_seen = now()
+           kind = $8, interest = greatest(coalesce(interest, 0), $9), instagram = coalesce(instagram, $10),
+           -- Found again brings back one the screening left out, but not one that has closed.
+           hidden = closed, last_seen = now()
          where id = $1`,
-        [match.id, f.blurb, f.schedule, JSON.stringify(f.sessions), f.url, f.address, f.neighborhood, f.kind, interest],
+        [match.id, f.blurb, f.schedule, JSON.stringify(f.sessions), f.url, f.address, f.neighborhood, f.kind, interest, f.instagram],
       );
       continue;
     }
     const id = `web:${slug(f.name)}`;
     const inserted = await db.query(
-      `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, source, interest)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::jsonb,'web',$12) on conflict (id) do nothing returning id`,
-      [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.schedule, JSON.stringify(f.sessions), interest],
+      `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, instagram, schedule, sessions, source, interest)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::jsonb,'web',$13) on conflict (id) do nothing returning id`,
+      [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.instagram, f.schedule, JSON.stringify(f.sessions), interest],
     );
     if (inserted.length) {
       added++;
-      existing.push({ id, name: f.name, url: f.url, lat: f.lat, lon: f.lon, source: "web" });
+      existing.push({ id, name: f.name, url: f.url, instagram: f.instagram, lat: f.lat, lon: f.lon, source: "web" });
     }
   }
   return added;

@@ -1,8 +1,9 @@
 import "server-only";
+import { currentCity } from "@/cities";
 import { env } from "../env";
 
-// Road incidents from TomTom (optional: needs a free TOMTOM_API_KEY, 2,500 requests/day).
-const BBOX = "-71.20,42.28,-70.98,42.42";
+// Road incidents from TomTom (optional: needs a free TOMTOM_API_KEY, 2,500 requests/day),
+// over the current city's area (TomTom allows up to 10,000 km²; each city's is under 2,500).
 const FIELDS =
   "{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description},from,to,delay}}}";
 // TomTom's icon categories.
@@ -44,7 +45,8 @@ export const isEventClosure = (description: string) => EVENT_WORDS.test(descript
 export async function fetchTraffic(): Promise<Traffic | null> {
   const key = env.tomtomKey();
   if (!key) return null;
-  const params = new URLSearchParams({ key, bbox: BBOX, fields: FIELDS, language: "en-US", timeValidityFilter: "present" });
+  const { west, south, east, north } = currentCity().bbox;
+  const params = new URLSearchParams({ key, bbox: `${west},${south},${east},${north}`, fields: FIELDS, language: "en-US", timeValidityFilter: "present" });
   const res = await fetch(`https://api.tomtom.com/traffic/services/5/incidentDetails?${params}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(15_000),

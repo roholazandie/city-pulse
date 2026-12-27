@@ -1,6 +1,7 @@
 import "server-only";
-import { currentCity } from "@/cities";
-import { pgArray, type Db } from "@/server/db/client";
+import { currentCity, DEFAULT_CITY } from "@/cities";
+import { withCity } from "@/cities/server";
+import { getDb, pgArray, type Db } from "@/server/db/client";
 import { USER_AGENT } from "@/server/ingest/sources";
 
 // Both services are free and ask for at most ~1 request/second, with results cached.
@@ -24,12 +25,35 @@ export function venueKey(venue: string | null, address: string | null): string |
   return v || null;
 }
 
+/**
+ * Waits for this lookup's turn. The services' limit is per app, and every city's jobs (and
+ * every server instance) geocode, often at the same moment; so turns are handed out by one
+ * row in the main database, each at least SPACING_MS after the last. If that fails, turns are
+ * spaced within this instance only.
+ */
 let lastCall = 0;
+let queue: Promise<unknown> = Promise.resolve();
 async function polite<T>(fn: () => Promise<T>): Promise<T> {
-  const wait = lastCall + SPACING_MS - Date.now();
-  if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
-  lastCall = Date.now();
+  const turn = queue.then(async () => {
+    const wait = await sharedTurn().catch(() => lastCall + SPACING_MS - Date.now());
+    if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+    lastCall = Date.now();
+  });
+  queue = turn.catch(() => {});
+  await turn;
   return fn();
+}
+
+/** Milliseconds until this caller's turn, from the shared clock. */
+async function sharedTurn(): Promise<number> {
+  const db = await withCity(DEFAULT_CITY, () => getDb());
+  const [row] = await db.query<{ wait_ms: number }>(
+    `insert into geocode_clock (id, next_at) values (1, now()) on conflict (id) do update
+       set next_at = greatest(geocode_clock.next_at + make_interval(secs => $1), now())
+     returning extract(epoch from (next_at - now())) * 1000 as wait_ms`,
+    [SPACING_MS / 1000],
+  );
+  return Number(row?.wait_ms ?? 0);
 }
 
 /** Good at street addresses. */

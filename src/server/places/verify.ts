@@ -4,7 +4,9 @@ import { env } from "@/server/env";
 import { htmlToText } from "@/server/ingest/html";
 import { readSiteSchedule, type Usage } from "@/server/ingest/llm";
 import { USER_AGENT } from "@/server/ingest/sources";
-import { clockTime, dayIndex, type Session } from "@/shared/places";
+import { fetchPublicHtml } from "@/server/places/safeFetch";
+import { MIN_INTEREST } from "@/server/places/store";
+import { clockTime, dayIndex, instagramHandle, sessionTime, type Session } from "@/shared/places";
 
 /**
  * Checks places against their own websites. The web search that finds a place sometimes
@@ -14,14 +16,22 @@ import { clockTime, dayIndex, type Session } from "@/shared/places";
 
 const RECHECK_DAYS = 30;
 const AT_ONCE = 4;
+// The slowest a check can be: the home page, then its subpages, then the model.
+const PAGE_TIMEOUT_MS = 10_000;
+const MODEL_TIMEOUT_MS = 25_000;
+const CHECK_WORST_MS = 2 * PAGE_TIMEOUT_MS + MODEL_TIMEOUT_MS + 5_000;
 const PAGE_CHARS = 12_000;
 // Subpages likely to hold the schedule.
 const SCHEDULE_LINK = /schedul|calendar|hours|drop.?in|classes|sessions|open.?studio|visit|times|events|workshops|meet/i;
 
-/** The page text, plus up to two same-site pages that look like they hold the schedule. */
-export async function readSite(url: string): Promise<string | null> {
+/**
+ * The page text, plus up to two same-site pages that look like they hold the schedule, and
+ * the Instagram account the site links to.
+ */
+export async function readSite(url: string): Promise<{ text: string; instagram: string | null } | null> {
   const home = await fetchText(url);
   if (!home) return null;
+  const instagram = home.links.map((l) => (/instagram\.com/i.test(l) ? instagramHandle(l) : null)).find(Boolean) ?? null;
   // Compare against where the site actually lives (it may redirect, e.g. to www.).
   const base = new URL(home.url);
   const site = (h: string) => h.replace(/^www\./, "");
@@ -41,22 +51,17 @@ export async function readSite(url: string): Promise<string | null> {
   }
   const more = await Promise.all(sub.map((u) => fetchText(u)));
   const strip = (t: string) => t.replace(/ \[L\d+\]/g, "").slice(0, PAGE_CHARS);
-  return [
+  const text = [
     `# ${url}\n${strip(home.text)}`,
     ...more.flatMap((m, i) => (m ? [`# ${sub[i]}\n${strip(m.text)}`] : [])),
   ].join("\n\n");
+  return { text, instagram };
 }
 
 async function fetchText(url: string): Promise<{ text: string; links: string[]; url: string } | null> {
   try {
-    const res = await fetch(url, {
-      headers: { "user-agent": USER_AGENT, accept: "text/html" },
-      cache: "no-store",
-      redirect: "follow",
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) return null;
-    return { ...htmlToText(await res.text(), res.url || url), url: res.url || url };
+    const page = await fetchPublicHtml(url, { "user-agent": USER_AGENT, accept: "text/html" }, PAGE_TIMEOUT_MS);
+    return page && { ...htmlToText(page.html, page.url), url: page.url };
   } catch {
     return null;
   }
@@ -84,7 +89,7 @@ export async function verifyPlaces(
   if (!env.anthropicKey()) return out;
   const due = await db.query<Row>(
     `select id, name, url, schedule, sessions from places
-     where url is not null and not hidden and interest >= 4
+     where url is not null and not hidden and interest >= ${MIN_INTEREST}
        and (checked_at is null or checked_at < now() - make_interval(days => ${RECHECK_DAYS}))
      order by (schedule is not null or sessions <> '[]'::jsonb) desc, (source = 'web') desc,
               checked_at nulls first, interest desc
@@ -92,8 +97,8 @@ export async function verifyPlaces(
   );
   const queue = [...due];
   const worker = async () => {
-    // Leave time for a slow page and the model before the request's limit.
-    while (queue.length && Date.now() < deadline - 25_000) {
+    // Only start a check that can finish, at its slowest, before the deadline.
+    while (queue.length && Date.now() + CHECK_WORST_MS < deadline) {
       const row = queue.shift()!;
       const result = await check(db, row, usage).catch((err) => {
         console.error("[places:verify]", row.name, err);
@@ -112,18 +117,21 @@ export async function verifyPlaces(
 type Outcome = "confirmed" | "changed" | "silent" | "closed" | "unreachable";
 
 async function check(db: Db, row: Row, usage: Usage): Promise<Outcome> {
-  const pages = await readSite(row.url);
-  if (!pages) {
+  const read = await readSite(row.url);
+  if (!read) {
     await db.query("update places set checked_at = now() where id = $1", [row.id]);
     return "unreachable";
   }
-  const site = await readSiteSchedule(row.name, row.schedule, pages, usage);
+  const site = await readSiteSchedule(row.name, row.schedule, read.text, usage, MODEL_TIMEOUT_MS);
+  // The site's own Instagram link is the most reliable way to its account.
+  if (site.about && read.instagram)
+    await db.query("update places set instagram = coalesce(instagram, $2) where id = $1", [row.id, read.instagram]);
   if (!site.about) {
     await db.query("update places set checked_at = now() where id = $1", [row.id]);
     return "unreachable";
   }
   if (site.closed) {
-    await db.query("update places set checked_at = now(), hidden = true where id = $1", [row.id]);
+    await db.query("update places set checked_at = now(), hidden = true, closed = true where id = $1", [row.id]);
     return "closed";
   }
   const sessions: Session[] = site.sessions.flatMap((s) => {
@@ -139,8 +147,18 @@ async function check(db: Db, row: Row, usage: Usage): Promise<Outcome> {
   await db.query(
     `update places set checked_at = now(), confirmed = true, schedule = $2, sessions = $3::text::jsonb,
        blurb = coalesce(blurb, $4) where id = $1`,
-    [row.id, site.schedule?.slice(0, 140) ?? row.schedule, JSON.stringify(sessions), site.blurb],
+    // Only what the site said: its own wording, or its sessions written out, never the search's text.
+    [row.id, site.schedule?.slice(0, 140) ?? describeSessions(sessions), JSON.stringify(sessions), site.blurb],
   );
   const same = JSON.stringify(sessions) === JSON.stringify(row.sessions ?? []);
   return same && row.schedule ? "confirmed" : "changed";
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Mon 6:30–9:30 PM · Thu 7 PM" from sessions alone. */
+export function describeSessions(sessions: Session[]): string {
+  return sessions
+    .map((s) => `${DAY_NAMES[s.day]} ${sessionTime(s.start)}${s.end ? `–${sessionTime(s.end)}` : ""}`)
+    .join(" · ");
 }

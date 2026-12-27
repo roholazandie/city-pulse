@@ -2,16 +2,25 @@
 
 const STOPWORDS = new Set("the a an at in of and with for on to by from live presents featuring feat ft vs".split(" "));
 
-/** Lowercased significant words of a title, minus filler and years. */
+/**
+ * Lowercased significant words of a title, minus filler and years, accents folded ("Björk"
+ * → bjork) and any script kept ("春节庙会"). Never empty for a non-empty title: a title of only
+ * filler ("Live!") keeps its words, and one of only symbols is its own token, so two different
+ * such events never look alike, or end up with the same id.
+ */
 export function titleTokens(title: string): Set<string> {
-  return new Set(
-    title
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9 ]+/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length > 1 && !STOPWORDS.has(t) && !/^20\d\d$/.test(t)),
-  );
+  const words = title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N} ]+/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const significant = words.filter((t) => t.length > 1 && !STOPWORDS.has(t) && !/^20\d\d$/.test(t));
+  if (significant.length) return new Set(significant);
+  if (words.length) return new Set(words);
+  const raw = title.trim().toLowerCase();
+  return new Set(raw ? [raw] : []);
 }
 
 /** Same event if most words overlap, or one title's words all appear in the other (3+ words). */

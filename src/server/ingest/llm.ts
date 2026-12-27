@@ -14,7 +14,9 @@ const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
 const supportsEffort = (model: string) => !model.startsWith("claude-haiku");
 
 let client: Anthropic | undefined;
-const anthropic = () => (client ??= new Anthropic());
+// Every caller runs inside a time-limited function: a stalled call fails fast rather than
+// holding the request until the platform kills it (the SDK default is 10 minutes, retried).
+const anthropic = () => (client ??= new Anthropic({ timeout: 90_000, maxRetries: 1 }));
 
 export const CATEGORIES = [
   "music",
@@ -37,7 +39,7 @@ export const CATEGORIES = [
 
 const ExtractedEvent = z.object({
   title: z.string(),
-  start: z.string().describe("ISO 8601 with the local UTC offset, e.g. 2026-12-12T19:30:00-05:00"),
+  start: z.string().describe("Local date and time as listed, YYYY-MM-DDTHH:MM, e.g. 2026-12-12T19:30; just YYYY-MM-DD for all-day"),
   end: z.string().nullable(),
   all_day: z.boolean(),
   venue: z.string().nullable(),
@@ -58,7 +60,7 @@ const EXTRACT_SYSTEM = () => `You turn scraped event listings into structured re
 The input is text from one listing page (or structured records from one). Page layouts change over time, so rely on meaning, not position.
 
 Return every distinct event that takes place, or is ongoing, on one of the requested dates in ${currentCity().region}. Rules:
-- Times are ${currentCity().tz}; always include the UTC offset. Neighborhoods are named as locals do (e.g. ${currentCity().neighborhoodExamples}). For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
+- Times are local ${currentCity().tz} wall-clock times as listed; no UTC offset needed. Neighborhoods are named as locals do (e.g. ${currentCity().neighborhoodExamples}). For an event spanning several days, emit the occurrence on each requested date it covers, starting at its usual daily opening time (or all_day true).
 - Listings may be in another language. Keep each title exactly as listed, in its original language, so it matches tickets and signs; write \`why\` in English.
 - Skip navigation, ads, sponsored roundups and listicle articles ("20 festive bars to visit"), online-only events, and anything outside the requested dates.
 - Links appear as [L12], in page text and in records; give the id of the event's own page link: not a venue, location, category or search page, and not a ticket site when the listing has its own page. Never invent URLs.
@@ -142,14 +144,28 @@ SOURCE: <the most useful URL you found, or NONE>`;
  * CAUSE/DETAIL/SOURCE lines. Web search returns citations, which structured outputs don't
  * accept, so the answer is plain text parsed by the caller.
  */
-export async function investigateSurge(question: string, usage: Usage, maxSearches = 3): Promise<string> {
-  return searchWeb(DETECTIVE_SYSTEM(), question, usage, maxSearches, 2000);
+export async function investigateSurge(question: string, usage: Usage, timeoutMs: number, maxSearches = 3): Promise<string> {
+  return searchWeb(DETECTIVE_SYSTEM(), question, usage, maxSearches, 2000, timeoutMs);
 }
 
-async function searchWeb(system: string, question: string, usage: Usage, maxSearches: number, maxTokens: number): Promise<string> {
+/**
+ * One question with web search, within `timeoutMs` in all (resumed turns included), so the
+ * caller's time budget holds. Throws when the answer is cut off rather than returning half.
+ */
+async function searchWeb(
+  system: string,
+  question: string,
+  usage: Usage,
+  maxSearches: number,
+  maxTokens: number,
+  timeoutMs: number,
+): Promise<string> {
+  const until = Date.now() + timeoutMs;
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: question }];
   // A long server-side search loop can pause; resume it a couple of times at most.
   for (let turn = 0; turn < 3; turn++) {
+    const left = until - Date.now();
+    if (left < 5_000) throw new Error("search ran out of time");
     const res = await anthropic().messages.create({
       model: env.eventsModel(),
       max_tokens: maxTokens,
@@ -163,7 +179,7 @@ async function searchWeb(system: string, question: string, usage: Usage, maxSear
           user_location: { type: "approximate", city: currentCity().name, region: currentCity().state, country: currentCity().country, timezone: currentCity().tz },
         },
       ],
-    });
+    }, { timeout: left, maxRetries: 0 });
     usage.calls += 1;
     usage.input += res.usage.input_tokens;
     usage.output += res.usage.output_tokens;
@@ -173,6 +189,7 @@ async function searchWeb(system: string, question: string, usage: Usage, maxSear
       continue;
     }
     if (res.stop_reason === "refusal") throw new Error("model refused");
+    if (res.stop_reason === "max_tokens") throw new Error("search answer was cut off (max_tokens)");
     return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   }
   throw new Error("search didn't finish");
@@ -197,18 +214,18 @@ For each: keep it only if it is a real place a visitor can go to and do or see s
 interest is 1-10 for discovery: 7+ for distinctive, independent, hands-on or unusual places (a community pottery studio, a tiny odd museum, a makerspace with open nights); 4-6 for good but ordinary ones; 1-3 for places every local already knows (the big famous museums and landmarks) or that are dull. Write the blurb in English, concretely ("Drop-in wheel throwing and glazing nights"); null if you don't actually know the place, rather than guessing.`;
 
 /** Screens and rates OpenStreetMap places (no web search): keep or drop, kind, interest, a line. */
-export async function ratePlaces(lines: string[], usage: Usage): Promise<z.infer<typeof PlaceRatings>["places"]> {
+export async function ratePlaces(lines: string[], usage: Usage, timeoutMs?: number): Promise<z.infer<typeof PlaceRatings>["places"]> {
   const user = `Places (id | name | tags | website):\n${lines.join("\n")}`;
-  return (await parse(PlaceRatings, RATE_PLACES_SYSTEM(), user, "low", usage)).places;
+  return (await parse(PlaceRatings, RATE_PLACES_SYSTEM(), user, "low", usage, timeoutMs)).places;
 }
 
 const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, and not chains or famous landmarks.
 
-Search the web (local blogs, Reddit threads, the places' own sites, maps listings) for the theme you're given. Check each place is still open or still running. Prefer specific details: what you actually do there, the regular schedule, the price.
+Search the web (local blogs, Reddit threads, the places' own sites, maps listings) for the theme you're given. Small places and groups often only post on Instagram, so make at least one search aimed at it (e.g. "figure drawing Somerville instagram" or site:instagram.com with the theme's words and a neighborhood), and note each place's Instagram account when you see it. Check each place is still open or still running (a recent post counts). Prefer specific details: what you actually do there, the regular schedule, the price.
 
 End your answer with a JSON array in a \`\`\`json block, one object per place (up to 10), using exactly these fields:
-{"name": "...", "kind": one of ${PLACE_KINDS.map((k) => `"${k}"`).join(", ")}, "blurb": "one line, max 100 chars, in English", "address": "street address or null", "neighborhood": "or null", "url": "its own website or null", "schedule": "how it runs for a person, e.g. Mon–Wed 6:30–9:30 PM, $20 drop-in; or null", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}]}
-sessions lists specific weekly happenings with a set start time (a drawing night, an open mic, a meetup), not opening hours; else []. Never invent places, addresses or URLs; leave out anything you couldn't verify.`;
+{"name": "...", "kind": one of ${PLACE_KINDS.map((k) => `"${k}"`).join(", ")}, "blurb": "one line, max 100 chars, in English", "address": "street address or null", "neighborhood": "or null", "url": "its own website or null", "instagram": "its Instagram username or null", "schedule": "how it runs for a person, e.g. Mon–Wed 6:30–9:30 PM, $20 drop-in; or null", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}]}
+sessions lists specific weekly happenings with a set start time (a drawing night, an open mic, a meetup), not opening hours; else []. Never invent places, addresses, URLs or usernames; leave out anything you couldn't verify.`;
 
 const SiteSchedule = z.object({
   about: z.boolean().describe("The pages are this place's own site (or a page about it) and loaded properly"),
@@ -227,21 +244,21 @@ export type SiteSchedule = z.infer<typeof SiteSchedule>;
 const SITE_SCHEDULE_SYSTEM = () => `You read a place's own website to confirm how it runs, for a personal "places worth knowing in ${currentCity().name}" app. Use only what the pages say; never fill gaps from memory or from the schedule you were given (it came from a web search and may be wrong). Put opening hours in schedule, not sessions: sessions are only specific weekly happenings with a set start time (a Tuesday drawing night, a Wednesday open mic, a club's weekly meeting, a weekly open-studio night). Ignore one-off dated events. Times are local; write 24h HH:MM. If the pages don't state a schedule, schedule is null and sessions is [].`;
 
 /** Reads the text of a place's own pages for its regular schedule (no web search). */
-export async function readSiteSchedule(name: string, known: string | null, pages: string, usage: Usage): Promise<SiteSchedule> {
+export async function readSiteSchedule(name: string, known: string | null, pages: string, usage: Usage, timeoutMs?: number): Promise<SiteSchedule> {
   const user = `Place: ${name}
 Schedule from a web search (unverified): ${known ?? "none"}
 
 <pages>
 ${pages}
 </pages>`;
-  return parse(SiteSchedule, SITE_SCHEDULE_SYSTEM(), user, "low", usage);
+  return parse(SiteSchedule, SITE_SCHEDULE_SYSTEM(), user, "low", usage, timeoutMs);
 }
 
 /** Asks the model to search the web for places on a theme; returns its text, ending in a JSON block. */
-export async function discoverPlaces(theme: string, known: string[], usage: Usage, maxSearches = 4): Promise<string> {
+export async function discoverPlaces(theme: string, known: string[], usage: Usage, timeoutMs: number, maxSearches = 4): Promise<string> {
   const question = `Theme: ${theme}
 ${known.length ? `Already known (find others): ${known.join("; ")}` : ""}`;
-  return searchWeb(DISCOVER_SYSTEM(), question, usage, maxSearches, 4000);
+  return searchWeb(DISCOVER_SYSTEM(), question, usage, maxSearches, 6000, timeoutMs);
 }
 
 async function parse<T extends z.ZodType>(
@@ -250,6 +267,7 @@ async function parse<T extends z.ZodType>(
   user: string,
   effort: "low" | "medium",
   usage: Usage,
+  timeoutMs?: number,
 ): Promise<z.infer<T>> {
   const model = env.eventsModel();
   const res = await anthropic().beta.messages.parse({
@@ -259,7 +277,7 @@ async function parse<T extends z.ZodType>(
     messages: [{ role: "user", content: user }],
     output_config: { format: betaZodOutputFormat(schema), ...(supportsEffort(model) ? { effort } : {}) },
     ...(FALLBACK_MODELS.has(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-  });
+  }, timeoutMs ? { timeout: timeoutMs, maxRetries: 0 } : undefined);
   usage.calls += 1;
   usage.input += res.usage.input_tokens;
   usage.output += res.usage.output_tokens;

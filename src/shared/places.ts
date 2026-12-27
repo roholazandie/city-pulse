@@ -34,6 +34,8 @@ export interface Place {
   address: string | null;
   neighborhood: string | null;
   url: string | null;
+  /** Instagram username, without the @. */
+  instagram: string | null;
   schedule: string | null;
   sessions: Session[];
   /** The schedule was read off the place's own website (otherwise it's from a web search). */
@@ -41,6 +43,18 @@ export interface Place {
   /** Found in the last two weeks. */
   isNew: boolean;
   distanceKm?: number;
+}
+
+/** "@life.drawing", "instagram.com/life.drawing/", "https://www.instagram.com/life.drawing?hl=en" → "life.drawing". */
+export function instagramHandle(value: string | null | undefined): string | null {
+  const v = value?.trim();
+  if (!v) return null;
+  const fromUrl = v.match(/instagram\.com\/([A-Za-z0-9._]{1,30})(?:[/?#]|$)/i);
+  const handle = fromUrl ? fromUrl[1] : v.replace(/^@/, "");
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(handle)) return null;
+  // Instagram's own sections, not accounts.
+  if (/^(p|reel|reels|explore|stories|accounts|tv|about|developer|legal)$/i.test(handle)) return null;
+  return handle.toLowerCase();
 }
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];

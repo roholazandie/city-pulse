@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withTempDb } from "@/test/db";
+import { setResolverForTests } from "@/server/places/safeFetch";
 import { json, stubFetch } from "@/test/fetch";
 
 // The weekly places refresh: OpenStreetMap's list, the model's screening, a web search for the
 // small spots no map has, and the catalog the Places and Events tabs show.
 withTempDb();
 process.env.ANTHROPIC_API_KEY = "test-key";
+
+// Site checks resolve hosts first; in tests every host is a public address, except one.
+setResolverForTests(async (host) => [host === "intranet.example" ? "10.0.0.5" : "93.184.216.34"]);
 
 const claude = (text: string, searches = 0) =>
   json({
@@ -85,6 +89,7 @@ stubFetch(
   {"name": "Life Drawing Boston", "kind": "art", "blurb": "Relaxed figure drawing, supplies and snacks included", "address": "72 Joy St, Somerville", "neighborhood": "Somerville", "url": "https://www.lifedrawingboston.com/", "schedule": "Mon–Wed 6:30–9:30 PM, $20 at the door", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}, {"day": "Tuesday", "start": "6:30 PM", "end": "9 PM"}]},
   {"name": "Artisans Asylum", "kind": "making", "blurb": "Open shop nights and woodworking classes", "address": null, "neighborhood": "Allston", "url": "https://artisansasylum.com", "schedule": "Thursdays 7 PM open studio", "sessions": [{"day": "Thu", "start": "19:00", "end": null}]},
   {"name": "Saturday Sketch Club", "kind": "art", "blurb": "Weekend sketching", "address": null, "neighborhood": "Somerville", "url": "https://lifedrawingboston.com", "schedule": "Saturdays 10 AM", "sessions": [{"day": "Sat", "start": "10:00", "end": null}]},
+  {"name": "Somerville Sketch Collective", "kind": "art", "blurb": "Thursday sketch meetups at rotating bars", "address": null, "neighborhood": "Somerville", "url": "https://www.instagram.com/SomervilleSketch/?hl=en", "instagram": null, "schedule": "Thursdays 7 PM", "sessions": [{"day": "Thu", "start": "19:00", "end": null}]},
   {"name": "", "kind": "art"},
   {"name": "Broken", "sessions": [{"day": "Someday", "start": "late"}]}
 ]
@@ -97,7 +102,7 @@ stubFetch(
   (url) => {
     if (url.hostname.endsWith("lifedrawingboston.com") && url.pathname === "/")
       return new Response(
-        `<html><body><h1>We don't care what your drawings look like.</h1><a href="/calendar">Calendar</a><a href="/ethos">Ethos</a></body></html>`,
+        `<html><body><h1>We don't care what your drawings look like.</h1><a href="/calendar">Calendar</a><a href="/ethos">Ethos</a><a href="http://instagram.com/lifedrawingboston" aria-label="Instagram">Instagram</a></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     if (url.hostname.endsWith("lifedrawingboston.com") && url.pathname === "/calendar")
@@ -107,6 +112,10 @@ stubFetch(
     if (url.hostname.includes("artisansasylum.com")) return new Response("down", { status: 503 });
     return undefined;
   },
+  (url) =>
+    url.hostname === "redirector.example"
+      ? new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/" } })
+      : undefined,
   (url) =>
     url.hostname === "nominatim.openstreetmap.org" ? json([{ lat: "42.3876", lon: "-71.0995" }]) : undefined,
   (url) => (url.hostname === "photon.komoot.io" ? json({ features: [] }) : undefined),
@@ -121,8 +130,8 @@ test("the weekly refresh builds a catalog from the map and the web", async () =>
   assert.equal(summary.rated, 3);
   assert.equal(summary.kept, 1, "the famous museum and the chain stay out");
   assert.equal(themes.length, 3, "three themes a week");
-  assert.equal(summary.found, 3, "entries with no name, or nothing to find them by, are dropped");
-  assert.equal(summary.added, 2, "Artisan's Asylum was already on the map; the web adds its schedule");
+  assert.equal(summary.found, 4, "entries with no name, or nothing to find them by, are dropped");
+  assert.equal(summary.added, 3, "Artisan's Asylum was already on the map; the web adds its schedule");
   assert.deepEqual(summary.errors, []);
 
   // A second run the same week doesn't re-read the map, re-rate, or repeat the same themes.
@@ -147,6 +156,10 @@ test("the Places tab lists them best first, and a thumbs down hides one", async 
   assert.ok(!names.includes("Bowlero"));
   assert.ok(!names.includes("Broken"));
   const drawing = places.find((p) => p.name === "Life Drawing Boston")!;
+  // Found only on Instagram: kept, with the account as its link.
+  const sketch = places.find((p) => p.name === "Somerville Sketch Collective") as unknown as { url: string | null; instagram: string | null };
+  assert.equal(sketch.url, null);
+  assert.equal(sketch.instagram, "somervillesketch");
   // Another session on the same website is its own entry, not an overwrite.
   assert.ok(names.includes("Saturday Sketch Club"));
   assert.equal(drawing.schedule, "Mon–Wed 6:30–9:30 PM, $20 at the door");
@@ -187,11 +200,40 @@ test("schedules are checked against the place's own website", async () => {
   assert.equal(drawing.confirmed, true);
   assert.equal(drawing.schedule, "Mon 6:30–9:30 PM, Tue & Wed 6:30–9 PM; $20 at the door, supplies included");
   assert.equal(drawing.sessions.length, 3);
+  assert.equal(drawing.instagram, "lifedrawingboston", "the account the site links to");
   assert.equal(places.find((p: { name: string }) => p.name === "Artisan's Asylum").confirmed, false);
 
   // Checked places wait a month before the next check.
   const again = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();
   assert.equal(again.checked, 0);
+});
+
+test("site checks only read public web pages", async () => {
+  const { fetchPublicHtml, isPrivateAddress } = await import("@/server/places/safeFetch");
+  for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "172.20.0.1", "192.168.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"])
+    assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) assert.equal(isPrivateAddress(ip), false, ip);
+  const headers = { accept: "text/html" };
+  assert.equal(await fetchPublicHtml("http://169.254.169.254/latest/meta-data/", headers, 1000), null);
+  assert.equal(await fetchPublicHtml("https://intranet.example/", headers, 1000), null);
+  assert.equal(await fetchPublicHtml("file:///etc/passwd", headers, 1000), null);
+  assert.equal(await fetchPublicHtml("https://example.com:8443/", headers, 1000), null);
+  // A public page that redirects inside the network is refused at the redirect.
+  assert.equal(await fetchPublicHtml("https://redirector.example/", headers, 1000), null);
+});
+
+test("only the owner's devices shape picks for everyone", async () => {
+  const { POST } = await import("@/app/api/taste/route");
+  const { getDb } = await import("@/server/db/client");
+  const { tasteSummary } = await import("@/server/events/taste");
+  const db = await getDb();
+  const mute = (device: string, muted: string[]) =>
+    POST(new Request("http://app/api/taste", { method: "POST", body: JSON.stringify({ device, muted }) }));
+  // The device that voted on places earlier in this file is the owner; a stranger's mutes don't count.
+  assert.equal((await mute("00000000-0000-4000-8000-000000000002", ["music", "art"])).status, 200);
+  assert.deepEqual([...(await tasteSummary(db)).muted], []);
+  await mute("00000000-0000-4000-8000-000000000001", ["comedy"]);
+  assert.deepEqual([...(await tasteSummary(db)).muted], ["comedy"]);
 });
 
 test("cities without a places catalog get an empty list and no refresh", async () => {

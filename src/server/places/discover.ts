@@ -6,7 +6,7 @@ import { locate } from "@/server/ingest/geocode";
 import { discoverPlaces, ratePlaces, type Usage } from "@/server/ingest/llm";
 import { fetchOsmPlaces } from "@/server/places/osm";
 import { MIN_INTEREST, samePlace, saveFound, type FoundPlace } from "@/server/places/store";
-import { clockTime, dayIndex, isPlaceKind, type Session } from "@/shared/places";
+import { clockTime, dayIndex, instagramHandle, isPlaceKind, type Session } from "@/shared/places";
 
 /**
  * The weekly refresh of a city's places: OpenStreetMap's list, the model screening places it
@@ -29,7 +29,12 @@ const THEMES_PER_RUN = 3;
 // Places the web search found were looked for specifically, so they start out well rated.
 const FOUND_INTEREST = 7;
 const RATE_BATCH = 80;
+const RATE_TIMEOUT_MS = 60_000;
 const OSM_REFRESH_DAYS = 6;
+// A theme: the search (capped), then placing its finds on the map (capped), then saving.
+const SEARCH_TIMEOUT_MS = 75_000;
+const GEOCODE_PER_THEME_MS = 20_000;
+const THEME_WORST_MS = SEARCH_TIMEOUT_MS + GEOCODE_PER_THEME_MS + 10_000;
 
 export interface DiscoverSummary {
   osm: number;
@@ -42,7 +47,8 @@ export interface DiscoverSummary {
   errors: string[];
 }
 
-export async function refreshPlaces(db: Db, budgetMs = 240_000): Promise<DiscoverSummary> {
+// The route allows 300 s; this leaves room to answer.
+export async function refreshPlaces(db: Db, budgetMs = 275_000): Promise<DiscoverSummary> {
   const deadline = Date.now() + budgetMs;
   const usage: Usage = { calls: 0, input: 0, output: 0, searches: 0 };
   const summary: DiscoverSummary = { osm: 0, rated: 0, kept: 0, themes: [], found: 0, added: 0, usage, errors: [] };
@@ -58,15 +64,18 @@ export async function refreshPlaces(db: Db, budgetMs = 240_000): Promise<Discove
     return summary;
   }
   try {
-    Object.assign(summary, await rateNew(db, usage, deadline - 120_000));
+    // Screening gets the time a theme doesn't need; each call is capped by the client timeout.
+    Object.assign(summary, await rateNew(db, usage, deadline - THEME_WORST_MS - RATE_TIMEOUT_MS));
   } catch (err) {
     summary.errors.push(`rate: ${err instanceof Error ? err.message : err}`);
   }
   for (const theme of await nextThemes(db)) {
-    if (Date.now() > deadline - 45_000) break;
+    // Only start a theme that can finish, at its slowest, inside the budget.
+    if (Date.now() + THEME_WORST_MS > deadline) break;
     try {
-      const found = parseFound(await discoverPlaces(theme, await knownNames(db), usage));
-      for (const f of found) await place(f, deadline);
+      const found = parseFound(await discoverPlaces(theme, await knownNames(db), usage, SEARCH_TIMEOUT_MS));
+      const geocodeUntil = Date.now() + GEOCODE_PER_THEME_MS;
+      for (const f of found) await place(f, geocodeUntil);
       const added = await saveFound(db, found, FOUND_INTEREST);
       await db.query(
         `insert into place_searches (theme, searched_at, found) values ($1, now(), $2)
@@ -91,11 +100,11 @@ async function refreshOsm(db: Db): Promise<number> {
   const places = (await fetchOsmPlaces()).filter((p, i, all) => !all.slice(0, i).some((q) => samePlace(p, q)));
   for (const p of places) {
     await db.query(
-      `insert into places (id, name, kind, lat, lon, address, url, source, tags)
-       values ($1,$2,$3,$4,$5,$6,$7,'osm',$8::text::jsonb)
-       on conflict (id) do update set name = $2, lat = $4, lon = $5,
-         address = coalesce(places.address, $6), url = coalesce(places.url, $7), tags = $8::text::jsonb, last_seen = now()`,
-      [p.id, p.name, p.kind, p.lat, p.lon, p.address, p.url, JSON.stringify(p.tags)],
+      `insert into places (id, name, kind, lat, lon, address, url, instagram, source, tags)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,'osm',$9::text::jsonb)
+       on conflict (id) do update set name = $2, lat = $4, lon = $5, address = coalesce(places.address, $6),
+         url = coalesce(places.url, $7), instagram = coalesce(places.instagram, $8), tags = $9::text::jsonb, last_seen = now()`,
+      [p.id, p.name, p.kind, p.lat, p.lon, p.address, p.url, p.instagram, JSON.stringify(p.tags)],
     );
   }
   return places.length;
@@ -116,7 +125,7 @@ async function rateNew(db: Db, usage: Usage, until: number): Promise<{ rated: nu
         .join(", ");
       return `${i} | ${p.name} | ${tags} | ${p.url ?? ""}`;
     });
-    const verdicts = new Map((await ratePlaces(lines, usage)).map((v) => [v.id, v]));
+    const verdicts = new Map((await ratePlaces(lines, usage, RATE_TIMEOUT_MS)).map((v) => [v.id, v]));
     for (const [i, p] of batch.entries()) {
       const v = verdicts.get(i);
       // Unanswered places are hidden rather than asked about forever.
@@ -149,9 +158,9 @@ async function knownNames(db: Db): Promise<string[]> {
   return rows.map((r) => r.name);
 }
 
-async function place(f: FoundPlace, deadline: number) {
-  if (Date.now() > deadline - 30_000) return;
-  const p = await locate(f.address, f.name, Math.min(deadline - 30_000, Date.now() + 15_000)).catch(() => null);
+async function place(f: FoundPlace, until: number) {
+  if (Date.now() > until) return;
+  const p = await locate(f.address, f.name, until).catch(() => null);
   if (p) {
     f.lat = p.lat;
     f.lon = p.lon;
@@ -178,9 +187,11 @@ export function parseFound(text: string): FoundPlace[] {
     if (!name) continue;
     const url = str(o.url, 300);
     const address = str(o.address, 160);
-    const site = url && /^https?:\/\/\S+$/i.test(url) ? url : null;
-    // Without a website or an address there's nothing to check it against, or to find it by.
-    if (!site && !address) continue;
+    // An Instagram link in the url field is the account, not a website.
+    const instagram = instagramHandle(str(o.instagram, 120)) ?? (url && /instagram\.com/i.test(url) ? instagramHandle(url) : null);
+    const site = url && /^https?:\/\/\S+$/i.test(url) && !/instagram\.com/i.test(url) ? url : null;
+    // Without a website, an Instagram account or an address there's nothing to check it against, or to find it by.
+    if (!site && !address && !instagram) continue;
     const sessions: Session[] = (Array.isArray(o.sessions) ? o.sessions : []).flatMap((s) => {
       if (!s || typeof s !== "object") return [];
       const r = s as Record<string, unknown>;
@@ -196,6 +207,7 @@ export function parseFound(text: string): FoundPlace[] {
       address,
       neighborhood: str(o.neighborhood, 60),
       url: site,
+      instagram,
       schedule: str(o.schedule, 140),
       sessions,
       lat: null,
