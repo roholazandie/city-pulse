@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 14
     steps:
       - if: inputs.step != 'verify'
-        run: curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
+        run: |
+          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
       - run: |
           curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}&step=verify"
