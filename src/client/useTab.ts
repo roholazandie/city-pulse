@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type Tab = "surges" | "events" | "map";
+export type Tab = "surges" | "events" | "places" | "map";
 
 // The open tab lives in the URL hash (#events, #map) so notifications and links can open it.
 export function subscribeHash(onChange: () => void) {
@@ -16,7 +16,7 @@ export function useTab(): [Tab, (t: Tab) => void] {
     () => window.location.hash.slice(1),
     () => "",
   );
-  const tab: Tab = hash === "events" || hash === "map" ? hash : "surges";
+  const tab: Tab = hash === "events" || hash === "places" || hash === "map" ? hash : "surges";
   const setTab = (t: Tab) => {
     history.replaceState(null, "", t === "surges" ? window.location.pathname : `#${t}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));

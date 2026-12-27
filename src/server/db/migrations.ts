@@ -262,6 +262,52 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
       `create index if not exists unlisted_cell_idx on unlisted (cell, last_seen)`,
     ],
   },
+  {
+    id: 7,
+    name: "places",
+    statements: [
+      // Lasting places worth knowing about (a pottery studio, a weekly drawing night), from
+      // OpenStreetMap and from the model's web searches. id: 'osm:node/123' or 'web:<slug>'.
+      // interest is null until the model has rated the place; hidden ones (chains, closed,
+      // not really a place) stay so they aren't rated or found again.
+      `create table if not exists places (
+         id text primary key,
+         name text not null,
+         kind text,
+         blurb text,
+         lat double precision,
+         lon double precision,
+         address text,
+         neighborhood text,
+         url text,
+         -- How it runs, for people: "Mon–Wed 6:30–9:30 PM, $20 drop-in".
+         schedule text,
+         -- The same as data, for "on tonight": [{"day": 1, "start": "18:30", "end": "21:30"}].
+         sessions jsonb not null default '[]'::jsonb,
+         source text not null,
+         tags jsonb,
+         interest smallint,
+         hidden boolean not null default false,
+         first_seen timestamptz not null default now(),
+         last_seen timestamptz not null default now()
+       )`,
+      `create table if not exists place_feedback (
+         device text not null,
+         place_id text not null,
+         vote smallint not null,
+         name text,
+         kind text,
+         created_at timestamptz not null default now(),
+         primary key (device, place_id)
+       )`,
+      // When each discovery theme was last searched, so weekly runs rotate through them.
+      `create table if not exists place_searches (
+         theme text primary key,
+         searched_at timestamptz not null,
+         found int not null default 0
+       )`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

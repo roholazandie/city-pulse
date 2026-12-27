@@ -11,6 +11,7 @@ import { ago } from "@/client/format";
 import type { Here } from "@/client/types";
 import { BoardRow, PickRow, RemindHint } from "@/components/events/EventRows";
 import { PlanCard } from "@/components/events/PlanCard";
+import { RegularsSection } from "@/components/places/PlacesView";
 import { Chip, CollapsibleSection, Loading, SectionLabel } from "@/components/ui";
 import type { PulseEvent } from "@/server/events/store";
 
@@ -237,6 +238,8 @@ export function EventsView({ here, updatedAt }: { here: Here; updatedAt: string 
           </ol>
         </CollapsibleSection>
       )}
+
+      <RegularsSection date={date} label={selected.long} />
 
       {rest.length > 0 && (
         <>

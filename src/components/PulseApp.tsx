@@ -16,6 +16,7 @@ import { ExitsView } from "@/components/now/ExitsView";
 import { StatusLine } from "@/components/now/StatusLine";
 import { SurgesView } from "@/components/now/SurgesView";
 import { UnlistedView } from "@/components/now/UnlistedView";
+import { PlacesView } from "@/components/places/PlacesView";
 import { Chevron, IconButton, Loading } from "@/components/ui";
 import type { Pulse } from "@/server/pulse/surge";
 
@@ -157,6 +158,7 @@ function CityPulse() {
           </>
         )}
         {pulse && tab === "events" && <EventsView here={here} updatedAt={pulse.eventsAt} />}
+        {tab === "places" && <PlacesView here={here} />}
         {pulse && tab === "map" && (
           <section className="mt-4 h-[calc(100dvh-13rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-80 overflow-hidden rounded-2xl border border-border">
             <PulseMap pulse={pulse} here={here} />

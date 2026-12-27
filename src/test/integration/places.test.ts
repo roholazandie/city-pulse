@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { withTempDb } from "@/test/db";
+import { json, stubFetch } from "@/test/fetch";
+
+// The weekly places refresh: OpenStreetMap's list, the model's screening, a web search for the
+// small spots no map has, and the catalog the Places and Events tabs show.
+withTempDb();
+process.env.ANTHROPIC_API_KEY = "test-key";
+
+const claude = (text: string, searches = 0) =>
+  json({
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-4-5",
+    content: [{ type: "text", text }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 100, output_tokens: 50, server_tool_use: { web_search_requests: searches } },
+  });
+
+const themes: string[] = [];
+let overpassCalls = 0;
+stubFetch(
+  (url) => {
+    if (url.hostname !== "overpass-api.de") return undefined;
+    overpassCalls++;
+    return json({
+      elements: [
+        { type: "node", id: 1, lat: 42.3599, lon: -71.1379, tags: { name: "Artisan's Asylum", leisure: "hackerspace", website: "https://www.artisansasylum.com/" } },
+        { type: "way", id: 9, center: { lat: 42.3600, lon: -71.1378 }, tags: { name: "Artisans Asylum", leisure: "hackerspace", website: "https://www.artisansasylum.com" } },
+        { type: "way", id: 2, center: { lat: 42.36, lon: -71.06 }, tags: { name: "Museum of Fine Arts", tourism: "museum" } },
+        { type: "node", id: 3, lat: 42.3, lon: -71.1, tags: { name: "Bowlero", leisure: "bowling_alley", brand: "Bowlero" } },
+        // An outdoor boulder isn't a place you walk into.
+        { type: "node", id: 4, lat: 42.31, lon: -71.12, tags: { name: "Slanted Boulder", sport: "climbing", natural: "stone", leisure: "pitch" } },
+      ],
+    });
+  },
+  (url, init) => {
+    if (url.hostname !== "api.anthropic.com") return undefined;
+    const body = JSON.parse(String(init?.body));
+    const system = JSON.stringify(body.system);
+    const user = String(body.messages[0].content);
+    if (system.includes("You get places from OpenStreetMap")) {
+      assert.doesNotMatch(user, /Slanted Boulder/);
+      const id = (name: string) => Number(user.match(new RegExp(`^(\\d+) \\| ${name}`, "m"))![1]);
+      return claude(
+        JSON.stringify({
+          places: [
+            { id: id("Artisan's Asylum"), keep: true, kind: "making", interest: 8, neighborhood: "Allston", blurb: "Huge makerspace with classes and open shop nights" },
+            { id: id("Museum of Fine Arts"), keep: true, kind: "curious", interest: 3, neighborhood: "Fenway", blurb: "The big art museum" },
+            { id: id("Bowlero"), keep: false, kind: "games", interest: 2, neighborhood: null, blurb: null },
+          ],
+        }),
+      );
+    }
+    if (system.includes("You find lasting places")) {
+      assert.equal(body.tools[0].type, "web_search_20250305");
+      const theme = user.match(/^Theme: (.+)$/m)![1];
+      themes.push(theme);
+      if (!theme.startsWith("drop-in figure drawing")) return claude("Nothing new.\n```json\n[]\n```", 1);
+      return claude(
+        `Found a few.
+\`\`\`json
+[
+  {"name": "Life Drawing Boston", "kind": "art", "blurb": "Relaxed figure drawing, supplies and snacks included", "address": "72 Joy St, Somerville", "neighborhood": "Somerville", "url": "https://www.lifedrawingboston.com/", "schedule": "Mon–Wed 6:30–9:30 PM, $20 at the door", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}, {"day": "Tuesday", "start": "6:30 PM", "end": "9 PM"}]},
+  {"name": "Artisans Asylum", "kind": "making", "blurb": "Open shop nights and woodworking classes", "address": null, "neighborhood": "Allston", "url": "https://artisansasylum.com", "schedule": "Thursdays 7 PM open studio", "sessions": [{"day": "Thu", "start": "19:00", "end": null}]},
+  {"name": "", "kind": "art"},
+  {"name": "Broken", "sessions": [{"day": "Someday", "start": "late"}]}
+]
+\`\`\``,
+        3,
+      );
+    }
+    return undefined;
+  },
+  (url) =>
+    url.hostname === "nominatim.openstreetmap.org" ? json([{ lat: "42.3876", lon: "-71.0995" }]) : undefined,
+  (url) => (url.hostname === "photon.komoot.io" ? json({ features: [] }) : undefined),
+);
+
+test("the weekly refresh builds a catalog from the map and the web", async () => {
+  const { GET } = await import("@/app/api/discover/route");
+  const res = await GET(new Request("http://app/api/discover?city=boston"));
+  assert.equal(res.status, 200);
+  const summary = await res.json();
+  assert.equal(summary.osm, 3);
+  assert.equal(summary.rated, 3);
+  assert.equal(summary.kept, 1, "the famous museum and the chain stay out");
+  assert.equal(themes.length, 3, "three themes a week");
+  assert.equal(summary.found, 2, "entries with no name, or nothing to find them by, are dropped");
+  assert.equal(summary.added, 1, "Artisan's Asylum was already on the map; the web adds its schedule");
+  assert.deepEqual(summary.errors, []);
+
+  // A second run the same week doesn't re-read the map, re-rate, or repeat the same themes.
+  const again = await (await GET(new Request("http://app/api/discover?city=boston"))).json();
+  assert.equal(overpassCalls, 1);
+  assert.equal(again.rated, 0);
+  assert.equal(new Set(themes).size, 6);
+});
+
+test("the Places tab lists them best first, and a thumbs down hides one", async () => {
+  const { GET, POST } = await import("@/app/api/places/route");
+  const device = "00000000-0000-4000-8000-000000000001";
+  const list = async () => (await (await GET(new Request(`http://app/api/places?device=${device}&lat=42.37&lon=-71.1`))).json()) as {
+    places: { id: string; name: string; schedule: string | null; sessions: unknown[]; lat: number | null; distanceKm?: number; isNew: boolean }[];
+    votes: Record<string, number>;
+  };
+  const { places } = await list();
+  const names = places.map((p) => p.name);
+  assert.ok(names.includes("Life Drawing Boston"));
+  assert.ok(names.includes("Artisan's Asylum"));
+  assert.ok(!names.includes("Museum of Fine Arts"));
+  assert.ok(!names.includes("Bowlero"));
+  assert.ok(!names.includes("Broken"));
+  const drawing = places.find((p) => p.name === "Life Drawing Boston")!;
+  assert.equal(drawing.schedule, "Mon–Wed 6:30–9:30 PM, $20 at the door");
+  assert.deepEqual(drawing.sessions, [
+    { day: 1, start: "18:30", end: "21:30" },
+    { day: 2, start: "18:30", end: "21:00" },
+  ]);
+  assert.ok(drawing.distanceKm != null && drawing.isNew);
+  const asylum = places.find((p) => p.name === "Artisan's Asylum")!;
+  assert.equal(asylum.schedule, "Thursdays 7 PM open studio");
+
+  // Monday's Events tab shows the drawing night as a regular.
+  const monday = await (await GET(new Request("http://app/api/places?date=2027-01-04"))).json();
+  assert.deepEqual(
+    monday.regulars.map((r: { place: { name: string }; session: { start: string } }) => [r.place.name, r.session.start]),
+    [["Life Drawing Boston", "18:30"]],
+  );
+
+  const vote = (placeId: string, v: number) =>
+    POST(new Request("http://app/api/places", { method: "POST", body: JSON.stringify({ device, placeId, vote: v }) }));
+  assert.equal((await vote(asylum.id, -1)).status, 200);
+  const after = await list();
+  assert.ok(!after.places.some((p) => p.id === asylum.id), "not for me hides it");
+  assert.equal(after.votes[asylum.id], -1);
+  assert.equal((await vote("x", 5)).status, 400);
+});
+
+test("cities without a places catalog get an empty list and no refresh", async () => {
+  const { GET } = await import("@/app/api/places/route");
+  const res = await (await GET(new Request("http://app/api/places?city=nyc"))).json();
+  assert.deepEqual(res.places, []);
+  const { GET: discover } = await import("@/app/api/discover/route");
+  const summary = await (await discover(new Request("http://app/api/discover?city=milan"))).json();
+  assert.equal(summary.osm, 0);
+  assert.equal(overpassCalls, 1);
+});

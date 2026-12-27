@@ -16,6 +16,7 @@ export const milan: City = {
   weather: { provider: "open-meteo", unit: "celsius" },
   bikeShare: { name: "BikeMi", gbfs: "https://gbfs.urbansharing.com/bikemi.com" },
   transit: { agency: "ATM", nickname: "the metro", data: "schedule", alerts: false },
+  placesCatalog: false,
   webChecksPerDay: 0,
   database: "pulse_milan",
   // Duomo marble and a deep espresso brand, Milan red as the accent, and the metro line

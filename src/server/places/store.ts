@@ -1,0 +1,183 @@
+import "server-only";
+import type { Db } from "@/server/db/client";
+import { titleTokens } from "@/server/ingest/match";
+import { distanceKm } from "@/shared/geo";
+import { isPlaceKind, type Place, type PlaceKind, type Session } from "@/shared/places";
+
+// Below this the model thought a place ordinary or already well known; it stays out of the list.
+export const MIN_INTEREST = 4;
+const NEW_DAYS = 14;
+
+interface Row {
+  id: string;
+  name: string;
+  kind: string | null;
+  blurb: string | null;
+  lat: number | null;
+  lon: number | null;
+  address: string | null;
+  neighborhood: string | null;
+  url: string | null;
+  schedule: string | null;
+  sessions: Session[];
+  interest: number | null;
+  first_seen: Date;
+}
+
+const toPlace = (r: Row, now: Date): Place => ({
+  id: r.id,
+  name: r.name,
+  kind: isPlaceKind(r.kind) ? r.kind : "curious",
+  blurb: r.blurb,
+  lat: r.lat,
+  lon: r.lon,
+  address: r.address,
+  neighborhood: r.neighborhood,
+  url: r.url,
+  schedule: r.schedule,
+  sessions: r.sessions ?? [],
+  isNew: now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000,
+});
+
+/**
+ * The catalog for one device, best first: the model's interest, nudged toward the kinds
+ * this person liked and away from the ones they turned down, with recent finds first among
+ * equals. Places the person said aren't for them are left out.
+ */
+export async function listPlaces(db: Db, device: string | null, now = new Date()): Promise<Place[]> {
+  const [rows, votes] = await Promise.all([
+    db.query<Row>(
+      `select id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, interest, first_seen
+       from places where not hidden and interest >= ${MIN_INTEREST}`,
+    ),
+    db.query<{ device: string; place_id: string; vote: number; kind: string | null }>(
+      "select device, place_id, vote, kind from place_feedback",
+    ),
+  ]);
+  // Kind preferences pool across devices (one person's app); a "not for me" hides it on that device.
+  const kindScore = new Map<string, number>();
+  for (const v of votes) if (v.kind) kindScore.set(v.kind, (kindScore.get(v.kind) ?? 0) + v.vote);
+  const dropped = new Set(votes.filter((v) => v.device === device && v.vote < 0).map((v) => v.place_id));
+  const score = (r: Row) =>
+    (r.interest ?? 0) +
+    Math.max(-2, Math.min(2, (kindScore.get(r.kind ?? "") ?? 0) * 0.5)) +
+    (r.sessions?.length ? 0.5 : 0) +
+    (now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000 ? 0.5 : 0);
+  return rows
+    .filter((r) => !dropped.has(r.id))
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    .map((r) => toPlace(r, now));
+}
+
+/** Places with a regular session on that weekday (0 = Sunday), earliest first. */
+export async function regularsOn(db: Db, day: number, device: string | null, now = new Date()) {
+  const places = await listPlaces(db, device, now);
+  return places
+    .flatMap((p) => p.sessions.filter((s) => s.day === day).map((s) => ({ place: p, session: s })))
+    .sort((a, b) => a.session.start.localeCompare(b.session.start));
+}
+
+export async function placeVotes(db: Db, device: string): Promise<Record<string, 1 | -1>> {
+  const rows = await db.query<{ place_id: string; vote: 1 | -1 }>("select place_id, vote from place_feedback where device = $1", [device]);
+  return Object.fromEntries(rows.map((r) => [r.place_id, r.vote]));
+}
+
+/** Records a vote (or clears it with 0), keeping the place's kind for ranking. */
+export async function votePlace(db: Db, device: string, placeId: string, value: 1 | -1 | 0) {
+  if (value === 0) {
+    await db.query("delete from place_feedback where device = $1 and place_id = $2", [device, placeId]);
+    return;
+  }
+  await db.query(
+    `insert into place_feedback (device, place_id, vote, name, kind)
+     select $1, id, $3, name, kind from places where id = $2
+     on conflict (device, place_id) do update set vote = $3, created_at = now()`,
+    [device, placeId, value],
+  );
+}
+
+export interface FoundPlace {
+  name: string;
+  kind: PlaceKind;
+  blurb: string | null;
+  address: string | null;
+  neighborhood: string | null;
+  url: string | null;
+  schedule: string | null;
+  sessions: Session[];
+  lat: number | null;
+  lon: number | null;
+}
+
+/** "https://www.Foo.com/bar/" → "foo.com/bar". */
+export function urlKey(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return (u.hostname.replace(/^www\./, "") + u.pathname.replace(/\/+$/, "")).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** The same place: same website, or a matching name within a few hundred meters (or no location to compare). */
+export function samePlace(
+  a: { name: string; url: string | null; lat: number | null; lon: number | null },
+  b: { name: string; url: string | null; lat: number | null; lon: number | null },
+): boolean {
+  const ua = urlKey(a.url);
+  if (ua && ua === urlKey(b.url)) return true;
+  const ta = titleTokens(a.name);
+  const tb = titleTokens(b.name);
+  if (!ta.size || !tb.size) return false;
+  const shared = [...ta].filter((t) => tb.has(t)).length;
+  if (shared / Math.min(ta.size, tb.size) < 0.8) return false;
+  if (a.lat == null || a.lon == null || b.lat == null || b.lon == null) return true;
+  return distanceKm({ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }) < 0.3;
+}
+
+export function slug(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+}
+
+/**
+ * Adds places found on the web. One that's already in the catalog (from OpenStreetMap or an
+ * earlier search) gets the web's details (schedule, sessions, a better line) instead of a
+ * duplicate. Returns how many were new.
+ */
+export async function saveFound(db: Db, found: FoundPlace[], interest: number): Promise<number> {
+  const existing = await db.query<{ id: string; name: string; url: string | null; lat: number | null; lon: number | null }>(
+    "select id, name, url, lat, lon from places",
+  );
+  let added = 0;
+  for (const f of found) {
+    const match = existing.find((e) => samePlace(e, f));
+    if (match) {
+      await db.query(
+        `update places set blurb = coalesce($2, blurb), schedule = coalesce($3, schedule),
+           sessions = case when $4::text::jsonb = '[]'::jsonb then sessions else $4::text::jsonb end,
+           url = coalesce(url, $5), address = coalesce(address, $6), neighborhood = coalesce(neighborhood, $7),
+           kind = $8, interest = greatest(coalesce(interest, 0), $9), hidden = false, last_seen = now()
+         where id = $1`,
+        [match.id, f.blurb, f.schedule, JSON.stringify(f.sessions), f.url, f.address, f.neighborhood, f.kind, interest],
+      );
+      continue;
+    }
+    const id = `web:${slug(f.name)}`;
+    const inserted = await db.query(
+      `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, schedule, sessions, source, interest)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::jsonb,'web',$12) on conflict (id) do nothing returning id`,
+      [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.schedule, JSON.stringify(f.sessions), interest],
+    );
+    if (inserted.length) {
+      added++;
+      existing.push({ id, name: f.name, url: f.url, lat: f.lat, lon: f.lon });
+    }
+  }
+  return added;
+}

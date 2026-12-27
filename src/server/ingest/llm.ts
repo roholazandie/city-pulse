@@ -5,6 +5,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 
 import { env } from "@/server/env";
+import { PLACE_KINDS } from "@/shared/places";
 
 
 // Server-side refusal fallback; only these models accept the "default" form.
@@ -142,13 +143,17 @@ SOURCE: <the most useful URL you found, or NONE>`;
  * accept, so the answer is plain text parsed by the caller.
  */
 export async function investigateSurge(question: string, usage: Usage, maxSearches = 3): Promise<string> {
+  return searchWeb(DETECTIVE_SYSTEM(), question, usage, maxSearches, 2000);
+}
+
+async function searchWeb(system: string, question: string, usage: Usage, maxSearches: number, maxTokens: number): Promise<string> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: question }];
   // A long server-side search loop can pause; resume it a couple of times at most.
   for (let turn = 0; turn < 3; turn++) {
     const res = await anthropic().messages.create({
       model: env.eventsModel(),
-      max_tokens: 2000,
-      system: DETECTIVE_SYSTEM(),
+      max_tokens: maxTokens,
+      system,
       messages,
       tools: [
         {
@@ -171,6 +176,45 @@ export async function investigateSurge(question: string, usage: Usage, maxSearch
     return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   }
   throw new Error("search didn't finish");
+}
+
+const PlaceRatings = z.object({
+  places: z.array(
+    z.object({
+      id: z.number(),
+      keep: z.boolean().describe("false for chains, closed or private places, plaques, and things that aren't somewhere to go"),
+      kind: z.enum(PLACE_KINDS),
+      interest: z.number().describe("1-10"),
+      neighborhood: z.string().nullable(),
+      blurb: z.string().nullable().describe("One line on what you can do there, max 100 chars; null if you don't know the place"),
+    }),
+  ),
+});
+
+const RATE_PLACES_SYSTEM = () => `You help a curious adult living in ${currentCity().name} discover lasting places they may not know: somewhere to make, learn, play or explore, ideally hands-on. You get places from OpenStreetMap (name, tags, website).
+
+For each: keep it only if it is a real place a visitor can go to and do or see something (not a chain store or franchise gym, a private studio, a plaque, a statue, a single garden plot, a race course marker, or something closed). Kinds: ${PLACE_KINDS.join(", ")}.
+interest is 1-10 for discovery: 7+ for distinctive, independent, hands-on or unusual places (a community pottery studio, a tiny odd museum, a makerspace with open nights); 4-6 for good but ordinary ones; 1-3 for places every local already knows (the big famous museums and landmarks) or that are dull. Write the blurb in English, concretely ("Drop-in wheel throwing and glazing nights"); null if you don't actually know the place, rather than guessing.`;
+
+/** Screens and rates OpenStreetMap places (no web search): keep or drop, kind, interest, a line. */
+export async function ratePlaces(lines: string[], usage: Usage): Promise<z.infer<typeof PlaceRatings>["places"]> {
+  const user = `Places (id | name | tags | website):\n${lines.join("\n")}`;
+  return (await parse(PlaceRatings, RATE_PLACES_SYSTEM(), user, "low", usage)).places;
+}
+
+const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, and not chains or famous landmarks.
+
+Search the web (local blogs, Reddit threads, the places' own sites, maps listings) for the theme you're given. Check each place is still open or still running. Prefer specific details: what you actually do there, the regular schedule, the price.
+
+End your answer with a JSON array in a \`\`\`json block, one object per place (up to 10), using exactly these fields:
+{"name": "...", "kind": one of ${PLACE_KINDS.map((k) => `"${k}"`).join(", ")}, "blurb": "one line, max 100 chars, in English", "address": "street address or null", "neighborhood": "or null", "url": "its own website or null", "schedule": "how it runs for a person, e.g. Mon–Wed 6:30–9:30 PM, $20 drop-in; or null", "sessions": [{"day": "Mon", "start": "18:30", "end": "21:30"}]}
+sessions lists the weekly regular times if there are any (else []). Never invent places, addresses or URLs; leave out anything you couldn't verify.`;
+
+/** Asks the model to search the web for places on a theme; returns its text, ending in a JSON block. */
+export async function discoverPlaces(theme: string, known: string[], usage: Usage, maxSearches = 4): Promise<string> {
+  const question = `Theme: ${theme}
+${known.length ? `Already known (find others): ${known.join("; ")}` : ""}`;
+  return searchWeb(DISCOVER_SYSTEM(), question, usage, maxSearches, 4000);
 }
 
 async function parse<T extends z.ZodType>(

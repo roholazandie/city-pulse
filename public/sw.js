@@ -22,6 +22,7 @@ function dataKey(url) {
   const city = url.searchParams.get("city") ?? "boston";
   if (url.pathname === "/api/pulse") return `/api/pulse?city=${city}`;
   if (url.pathname === "/api/events") return `/api/events?city=${city}&date=${url.searchParams.get("date") ?? ""}`;
+  if (url.pathname === "/api/places") return `/api/places?city=${city}&date=${url.searchParams.get("date") ?? ""}`;
   return null;
 }
 

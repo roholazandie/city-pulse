@@ -16,6 +16,7 @@ export const nyc: City = {
   weather: { provider: "nws", grid: "OKX/34,44" },
   bikeShare: { name: "Citi Bike", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bkn/en" },
   transit: { agency: "MTA", nickname: "the subway", data: "live", alerts: true },
+  placesCatalog: false,
   webChecksPerDay: 0,
   database: "pulse_nyc",
   // Subway signage black and white, the A/C/E blue as the accent, and line colors for surge

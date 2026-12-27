@@ -1,0 +1,69 @@
+/** Lasting places worth knowing about, as the Places tab shows them. */
+
+export const PLACE_KINDS = ["art", "crafts", "making", "games", "movement", "music", "social", "curious", "outdoors"] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
+
+export const PLACE_KIND_LABEL: Record<PlaceKind, string> = {
+  art: "Art & drawing",
+  crafts: "Crafts & DIY",
+  making: "Making & workshops",
+  games: "Games & puzzles",
+  movement: "Climbing & movement",
+  music: "Music & jams",
+  social: "Clubs & meetups",
+  curious: "Curious spots",
+  outdoors: "Outdoors",
+};
+
+export const isPlaceKind = (v: unknown): v is PlaceKind => typeof v === "string" && (PLACE_KINDS as readonly string[]).includes(v);
+
+/** A regular session: day 0 = Sunday, local "HH:MM" times. */
+export interface Session {
+  day: number;
+  start: string;
+  end: string | null;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  kind: PlaceKind;
+  blurb: string | null;
+  lat: number | null;
+  lon: number | null;
+  address: string | null;
+  neighborhood: string | null;
+  url: string | null;
+  schedule: string | null;
+  sessions: Session[];
+  /** Found in the last two weeks. */
+  isNew: boolean;
+  distanceKm?: number;
+}
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** "Mon", "monday", "Mondays" → 1; null when it isn't a weekday. */
+export function dayIndex(day: string): number | null {
+  const i = DAYS.indexOf(day.trim().toLowerCase().slice(0, 3));
+  return i < 0 ? null : i;
+}
+
+/** "6:30 PM", "18:30", "7pm" → "18:30"; null when it isn't a time. */
+export function clockTime(value: string | null | undefined): string | null {
+  const m = value?.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?\s*m?\.?$/i);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  const ap = m[3]?.toLowerCase();
+  if (ap === "p" && h < 12) h += 12;
+  if (ap === "a" && h === 12) h = 0;
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+/** "18:30" → "6:30 PM". */
+export function sessionTime(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+}

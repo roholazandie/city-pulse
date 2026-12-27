@@ -5,6 +5,7 @@ import type { MoodId } from "@/components/events/PlanCard";
 import type { Plan } from "@/server/events/plan";
 import type { PulseEvent } from "@/server/events/store";
 import type { Pulse } from "@/server/pulse/surge";
+import type { Place, Session } from "@/shared/places";
 import type { Directions } from "@/server/transit/types";
 
 /**
@@ -54,4 +55,17 @@ export function fetchDirections(
   to: { lat: number; lon: number },
 ): Promise<Directions> {
   return getJson<Directions>(`/api/directions?from=${from.lat},${from.lon}&to=${to.lat},${to.lon}`);
+}
+
+export async function fetchPlaces(here: Here, init?: RequestInit): Promise<{ places: Place[]; votes: Record<string, number> }> {
+  const qs = new URLSearchParams({ device: deviceId() });
+  if (here) {
+    qs.set("lat", here.lat.toFixed(3));
+    qs.set("lon", here.lon.toFixed(3));
+  }
+  return getJson(`/api/places?${qs}`, init);
+}
+
+export async function fetchRegulars(date: string): Promise<{ place: Place; session: Session }[]> {
+  return (await getJson<{ regulars: { place: Place; session: Session }[] }>(`/api/places?date=${date}&device=${deviceId()}`)).regulars;
 }

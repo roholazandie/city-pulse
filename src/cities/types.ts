@@ -85,6 +85,11 @@ export interface City {
    */
   webChecksPerDay: number;
   /**
+   * Whether the city has a Places tab: lasting spots (studios, weekly sessions, curious
+   * corners) found in OpenStreetMap and by a weekly web search, which costs money.
+   */
+  placesCatalog: boolean;
+  /**
    * The Postgres database holding this city's data, on the same server as DATABASE_URL.
    * Omit to use DATABASE_URL's own database (Boston, which predates the other cities).
    * Created on first use.

@@ -104,7 +104,7 @@ const LOOKUP_WORST_MS = SPACING_MS + LOOKUP_TIMEOUT_MS;
  * Tries each way of finding a venue until one works. Returns null when nothing matched, or
  * undefined when it ran out of time first (so the venue isn't wrongly recorded as unknown).
  */
-async function locate(
+export async function locate(
   address: string | null,
   venue: string | null,
   deadline: number,
@@ -112,7 +112,7 @@ async function locate(
   const tries: (() => Promise<Point | null>)[] = [];
   if (address)
     tries.push(
-      () => nominatim(`${address}, MA`),
+      () => nominatim(`${address}, ${currentCity().mapsRegion}`),
       () => photon(address),
     );
   for (const v of venue ? nameVariants(venue) : []) tries.push(() => photon(v));
