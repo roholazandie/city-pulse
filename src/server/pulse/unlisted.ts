@@ -1,11 +1,13 @@
 import "server-only";
 import { currentCity } from "@/cities";
-import type { Db } from "@/server/db/client";
+import { pgArray, type Db } from "@/server/db/client";
 import { env } from "@/server/env";
 import { endsAt } from "@/server/events/store";
 import { investigateSurge, type Usage } from "@/server/ingest/llm";
 import type { Surge, SurgeKind } from "@/server/pulse/score";
+import { CROWD_CATEGORIES } from "@/server/transit/exits";
 import { distanceKm, localDate, localSlot } from "@/shared/geo";
+import { isHoliday } from "@/shared/holidays";
 import { cityTime, longDay, tz } from "@/shared/time";
 
 /**
@@ -17,19 +19,25 @@ import { cityTime, longDay, tz } from "@/shared/time";
 
 // A new sighting within this long of the last one continues the same row.
 const CONTINUES_MIN = 45;
-// Look into a surge once it has held for two snapshots and is clearly unusual.
+// Only clearly unusual surges go in the calendar, and only the strongest few per snapshot:
+// when dozens of places surge at once, it's the whole city (weather, rebalancing), not a
+// local happening.
+export const MIN_TRACK_SCORE = 3;
+const MAX_TRACK_PER_SNAPSHOT = 3;
+// Look into a surge once it has held for two snapshots.
 const MIN_HELD_MIN = 8;
-const MIN_PEAK = 2.5;
-// Web searches cost money; a handful a day is plenty for one currentCity().
-export const WEB_CHECKS_PER_DAY = 6;
 const CHECKS_PER_RUN = 2;
-// A listed event this close in space and time probably explains it after all.
-const LISTED_KM = 1.2;
+// The web search (it costs money) is kept for strong surges that have lasted a while.
+const MIN_WEB_PEAK = 3.5;
+const MIN_WEB_HELD_MIN = 20;
+// A listed crowd event this close, on at the time, probably explains it after all.
+const LISTED_KM = 0.4;
 // How far back the calendar and its patterns look.
 const HISTORY_DAYS = 56;
 // The same place on the same weekday, within this many half-hour slots, counts as a repeat.
 const REPEAT_SLOTS = 2;
 const MIN_PATTERN_DATES = 3;
+const RECENT = 20;
 
 export interface UnlistedNote {
   status: "open" | "explained" | "unknown";
@@ -69,13 +77,25 @@ export interface UnlistedCalendar {
 
 /** A surge worth recording: trusted (has a baseline), nothing nearby explains it, and people are arriving rather than leaving. */
 export const isUnexplained = (s: Surge) =>
-  s.confidence === "baseline" && s.kind !== "exodus" && !s.events.length && !s.alerts.length;
+  s.confidence === "baseline" &&
+  s.kind !== "exodus" &&
+  s.score >= MIN_TRACK_SCORE &&
+  !s.events.length &&
+  !s.alerts.length;
 
-/** Records this snapshot's unexplained surges, extending a row when the same place is still busy. */
+/**
+ * Records this snapshot's strongest unexplained surges, extending a row when the same place
+ * is still busy. Nothing is recorded on holidays, when the whole city is off its usual pattern.
+ */
 export async function trackUnlisted(db: Db, surges: Surge[], at: Date): Promise<number> {
+  if (isHoliday(localDate(at), currentCity().country)) return 0;
   const { dow, slot } = localSlot(at);
+  const strongest = surges
+    .filter(isUnexplained)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_TRACK_PER_SNAPSHOT);
   let tracked = 0;
-  for (const s of surges.filter(isUnexplained)) {
+  for (const s of strongest) {
     const updated = await db.query(
       `update unlisted set last_seen = $2, peak = greatest(peak, $3), reasons = $4::text::jsonb
        where id = (select id from unlisted where cell = $1 and last_seen >= $2::timestamptz - make_interval(mins => $5)
@@ -131,8 +151,9 @@ interface Row {
 }
 
 /**
- * Looks into the strongest open surges: first whether a listed event nearby explains it,
- * then (within a daily budget) asks the model to search the web. Returns how many it checked.
+ * Looks into the strongest open surges: first whether a listed crowd event right there
+ * explains it, then, for strong lasting ones and within the city's daily budget, asks the
+ * model to search the web. Returns how many it checked.
  */
 export async function investigateUnlisted(
   db: Db,
@@ -141,24 +162,27 @@ export async function investigateUnlisted(
   const candidates = await db.query<Row>(
     `select * from unlisted
      where status = 'open' and last_seen >= $1::timestamptz - interval '30 minutes'
-       and last_seen - first_seen >= make_interval(mins => $2) and peak >= $3
+       and last_seen - first_seen >= make_interval(mins => $2)
      order by peak desc limit ${CHECKS_PER_RUN}`,
-    [now, MIN_HELD_MIN, MIN_PEAK],
+    [now, MIN_HELD_MIN],
   );
+  const budget = currentCity().webChecksPerDay;
   const usage: Usage = { calls: 0, input: 0, output: 0, searches: 0 };
   let checked = 0;
   let explained = 0;
   for (const row of candidates) {
     const listed = await listedEventNear(db, row);
     if (listed) {
-      await settle(db, row.id, "listings", { cause: listed.cause, detail: listed.detail, sourceUrl: listed.url });
+      await settle(db, row.id, now, "listings", { cause: listed.cause, detail: listed.detail, sourceUrl: listed.url });
       checked++;
       explained++;
       continue;
     }
-    if (!env.anthropicKey() || (await webChecksToday(db, now)) >= WEB_CHECKS_PER_DAY) continue;
+    const heldMin = (new Date(row.last_seen).getTime() - new Date(row.first_seen).getTime()) / 60_000;
+    if (row.peak < MIN_WEB_PEAK || heldMin < MIN_WEB_HELD_MIN) continue;
+    if (!budget || !env.anthropicKey() || (await webChecksToday(db, now)) >= budget) continue;
     const verdict = parseVerdict(await investigateSurge(question(row), usage));
-    await settle(db, row.id, "web", verdict);
+    await settle(db, row.id, now, "web", verdict);
     checked++;
     if (verdict.cause) explained++;
   }
@@ -168,12 +192,13 @@ export async function investigateUnlisted(
 async function settle(
   db: Db,
   id: string,
+  at: Date,
   by: "listings" | "web",
   v: { cause: string | null; detail: string | null; sourceUrl: string | null },
 ) {
   await db.query(
-    `update unlisted set status = $2, cause = $3, detail = $4, source_url = $5, checked_by = $6, checked_at = now() where id = $1`,
-    [id, v.cause ? "explained" : "unknown", v.cause, v.detail, v.sourceUrl, by],
+    `update unlisted set status = $2, cause = $3, detail = $4, source_url = $5, checked_by = $6, checked_at = $7 where id = $1`,
+    [id, v.cause ? "explained" : "unknown", v.cause, v.detail, v.sourceUrl, by, at],
   );
 }
 
@@ -186,13 +211,19 @@ async function webChecksToday(db: Db, now: Date): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** A listed event near the surge, on around then, that the ±3 h / 800 m match missed. */
+/**
+ * A listed crowd event (a game, a concert, a show; not an all-day exhibit or a workshop)
+ * right at the surge and on while it lasted, that the ±3 h / 800 m match missed.
+ */
 async function listedEventNear(db: Db, row: Row) {
+  const { bbox } = currentCity();
   const events = await db.query<{ title: string; venue: string | null; start_at: Date; url: string | null; lat: number; lon: number }>(
     `select title, venue, start_at, url, lat, lon from events
-     where merged_into is null and lat is not null
-       and start_at < $2::timestamptz + interval '2 hours' and ${endsAt()} > $1::timestamptz - interval '1 hour'`,
-    [row.first_seen, row.last_seen],
+     where merged_into is null and lat is not null and not all_day
+       and category = any($3::text[])
+       and lat between $4 and $5 and lon between $6 and $7
+       and start_at < $2::timestamptz + interval '1 hour' and ${endsAt()} > $1::timestamptz`,
+    [row.first_seen, row.last_seen, pgArray([...CROWD_CATEGORIES]), bbox.south, bbox.north, bbox.west, bbox.east],
   );
   const near = events
     .map((e) => ({ e, km: distanceKm(row, e) }))
@@ -270,12 +301,14 @@ export function findPatterns(
 
 /** The app's own calendar: recent unannounced surges, and the ones that keep coming back. */
 export async function unlistedCalendar(db: Db, now = new Date()): Promise<UnlistedCalendar> {
+  // The whole history window (not just the newest rows), or weekly patterns never get the
+  // three sightings they need.
   const rows = await db.query<Row>(
-    `select * from unlisted where first_seen > $1::timestamptz - make_interval(days => $2) order by first_seen desc limit 400`,
+    `select * from unlisted where first_seen > $1::timestamptz - make_interval(days => $2) order by first_seen desc`,
     [now, HISTORY_DAYS],
   );
   const dated = rows.map((r) => ({ ...r, date: localDate(new Date(r.first_seen)) }));
-  const recent = dated.slice(0, 20).map(
+  const recent = dated.slice(0, RECENT).map(
     (r): UnlistedEntry => ({
       id: r.id,
       cell: r.cell,

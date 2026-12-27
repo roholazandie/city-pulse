@@ -24,7 +24,7 @@ const TYPICAL_HOURS: Record<string, number> = { sports: 2.75, music: 3, theater:
 const DEFAULT_HOURS = 2.5;
 const MAX_EXITS = 3;
 // Kinds of events that let a crowd out at once; a stadium tour or a museum day doesn't.
-const CROWD_CATEGORIES = new Set(["sports", "music", "comedy", "theater", "festival", "nightlife"]);
+export const CROWD_CATEGORIES = new Set(["sports", "music", "comedy", "theater", "festival", "nightlife"]);
 
 export interface ExitAlternative extends Station {
   walkMin: number;

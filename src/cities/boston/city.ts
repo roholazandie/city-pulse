@@ -15,6 +15,7 @@ export const boston: City = {
   weather: { provider: "nws", grid: "BOX/71,90" },
   bikeShare: { name: "Bluebikes", gbfs: "https://gbfs.lyft.com/gbfs/1.1/bos/en" },
   transit: { agency: "MBTA", nickname: "the T", data: "live", alerts: true },
+  webChecksPerDay: 6,
   // Boston granite and harbor navy, Freedom Trail brick as the accent, State House gold for
   // picks, and the real MBTA line colors for surge kinds (nudged per theme for contrast).
   theme: {

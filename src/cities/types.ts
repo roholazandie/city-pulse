@@ -80,6 +80,11 @@ export interface City {
     alerts: boolean;
   };
   /**
+   * Web searches a day for the causes of unannounced surges (each costs money). 0 still
+   * records them and matches them against listings, just without searching the web.
+   */
+  webChecksPerDay: number;
+  /**
    * The Postgres database holding this city's data, on the same server as DATABASE_URL.
    * Omit to use DATABASE_URL's own database (Boston, which predates the other cities).
    * Created on first use.

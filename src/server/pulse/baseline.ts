@@ -1,6 +1,8 @@
 import "server-only";
 import { pgArray, type Db } from "@/server/db/client";
+import { currentCity } from "@/cities";
 import { localDate } from "@/shared/geo";
+import { isHoliday } from "@/shared/holidays";
 
 /**
  * Running baselines per cell, weekday/weekend and half-hour slot, kept as exponentially
@@ -8,7 +10,7 @@ import { localDate } from "@/shared/geo";
  * costs nothing as it grows, and raw snapshots only need to be kept for a few days.
  *
  * A snapshot is folded in once it's 2 hours old, so a surge happening now never
- * dilutes the baseline it's compared against.
+ * dilutes the baseline it's compared against. Holiday snapshots are skipped.
  */
 
 /** Window in samples: roughly 4-10 weeks of history per slot, then older samples fade out. */
@@ -33,8 +35,14 @@ export async function foldPending(db: Db): Promise<number> {
   const pending = await db.query<{ ts: Date }>(
     `select ts from collections where not folded and ts < now() - interval '${FOLD_DELAY}' order by ts limit ${MAX_FOLDS_PER_RUN}`,
   );
+  const { country } = currentCity();
   for (const { ts } of pending) {
     const at = new Date(ts);
+    // Holidays would teach the baselines that the city is always half empty (or packed).
+    if (isHoliday(localDate(at), country)) {
+      await db.query("update collections set folded = true where ts = $1", [at]);
+      continue;
+    }
     // Welford-style update with weight 1/min(n+1, WINDOW): an exact mean until the window
     // fills, then an exponential moving average. Every SET reads the old row (b.*).
     await db.query(

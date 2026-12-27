@@ -69,34 +69,40 @@ const surge = (id: string, lat: number, lon: number, score = 3.2): Surge => ({
   events: [],
 });
 
+// A Wednesday evening in October: not a holiday.
+const T0 = new Date("2026-10-14T22:00:00Z");
+
 test("unexplained surges are tracked, looked into once, and shown on the calendar", async () => {
   const { getDb } = await import("@/server/db/client");
-  const { annotateSurges, investigateUnlisted, trackUnlisted, unlistedCalendar, WEB_CHECKS_PER_DAY } = await import(
-    "@/server/pulse/unlisted"
-  );
+  const { currentCity } = await import("@/cities");
+  const { annotateSurges, investigateUnlisted, trackUnlisted, unlistedCalendar } = await import("@/server/pulse/unlisted");
   const db = await getDb();
-  const t0 = new Date(Date.now() - 20 * 60_000);
-  const t1 = new Date(t0.getTime() + 10 * 60_000);
+  const t0 = T0;
+  const t1 = new Date(t0.getTime() + 25 * 60_000);
   const mystery = surge("7059:-8862", 42.3736, -71.119);
   const listed = surge("7058:-8860", 42.359, -71.0935);
   const brief = surge("7057:-8858", 42.353, -71.08);
 
-  // A listed event the ±3 h / 800 m match missed: 1 km away, started 3.5 hours ago.
+  // A game the ±3 h / 800 m match missed: 200 m away, started 1 hour before the surge.
+  // Right next to the mystery surge, a workshop and an all-day exhibit don't explain it.
   await db.query(
-    `insert into events (id, title, start_at, venue, lat, lon, url, sources, source_count, first_seen, last_seen)
-     values ('expo', 'MIT Robotics Expo', $1, 'MIT Stata Center', 42.3616, -71.0906, 'https://example.com/expo', '[]'::jsonb, 1, now(), now())`,
-    [new Date(t0.getTime() - 3.5 * 3600_000)],
+    `insert into events (id, title, start_at, all_day, category, venue, lat, lon, url, sources, source_count, first_seen, last_seen)
+     values ('game', 'MIT Hockey vs. Tufts', $1, false, 'sports', 'Johnson Rink', 42.3605, -71.0925, 'https://example.com/game', '[]'::jsonb, 1, now(), now()),
+            ('class', 'Pottery workshop', $1, false, 'class', 'Clay Studio', 42.3737, -71.1191, null, '[]'::jsonb, 1, now(), now()),
+            ('expo', 'Holiday lights', $1, true, 'festival', 'The Common', 42.3735, -71.1189, null, '[]'::jsonb, 1, now(), now())`,
+    [new Date(t0.getTime() - 3600_000)],
   );
 
-  assert.equal(await trackUnlisted(db, [mystery, listed, brief, { ...surge("x", 0, 0), confidence: "learning" }], t0), 3);
+  const weak = surge("7056:-8856", 42.34, -71.07, 2.6);
+  assert.equal(await trackUnlisted(db, [mystery, listed, brief, weak, { ...surge("x", 0, 0), confidence: "learning" }], t0), 3);
   assert.equal(await trackUnlisted(db, [{ ...mystery, score: 4.1 }, listed], t1), 2);
   const rows = await db.query<{ cell: string; peak: number; first_seen: Date; last_seen: Date }>(
     "select cell, peak, first_seen, last_seen from unlisted order by cell",
   );
-  assert.equal(rows.length, 3, "a continuing surge extends its row instead of adding one");
+  assert.equal(rows.length, 3, "a continuing surge extends its row instead of adding one; weak surges aren't recorded");
   const m = rows.find((r) => r.cell === mystery.id)!;
   assert.ok(Math.abs(m.peak - 4.1) < 1e-6);
-  assert.equal(new Date(m.last_seen).getTime() - new Date(m.first_seen).getTime(), 10 * 60_000);
+  assert.equal(new Date(m.last_seen).getTime() - new Date(m.first_seen).getTime(), 25 * 60_000);
 
   const result = await investigateUnlisted(db, new Date(t1.getTime() + 60_000));
   assert.deepEqual(result, { checked: 2, explained: 2, searches: 2 });
@@ -108,7 +114,7 @@ test("unexplained surges are tracked, looked into once, and shown on the calenda
   assert.deepEqual(
     settled.map((r) => [r.cell, r.status, r.cause, r.checked_by]),
     [
-      [listed.id, "explained", "MIT Robotics Expo", "listings"],
+      [listed.id, "explained", "MIT Hockey vs. Tufts", "listings"],
       [mystery.id, "explained", "Pop-up night market", "web"],
     ],
   );
@@ -119,14 +125,17 @@ test("unexplained surges are tracked, looked into once, and shown on the calenda
   // The daily budget stops web searches.
   await db.query(
     `insert into unlisted (id, cell, place, lat, lon, kind, peak, first_seen, last_seen, dow, slot, reasons, status, checked_by, checked_at)
-     select 'spent' || g, 'c' || g, 'P', 0, 0, 'arrivals', 3, now(), now(), 1, 1, '[]'::jsonb, 'unknown', 'web', now()
-     from generate_series(1, ${WEB_CHECKS_PER_DAY}) g`,
+     select 'spent' || g, 'c' || g, 'P', 0, 0, 'arrivals', 3, $1, $1, 1, 1, '[]'::jsonb, 'unknown', 'web', $1
+     from generate_series(1, $2::int) g`,
+    [t1, currentCity().webChecksPerDay],
   );
-  await trackUnlisted(db, [brief], t1);
-  assert.deepEqual(await investigateUnlisted(db, new Date(t1.getTime() + 60_000)), { checked: 0, explained: 0, searches: 0 });
+  const late = new Date(t1.getTime() + 30 * 60_000);
+  await trackUnlisted(db, [{ ...brief, score: 4 }], t1);
+  await trackUnlisted(db, [{ ...brief, score: 4 }], late);
+  assert.deepEqual(await investigateUnlisted(db, new Date(late.getTime() + 60_000)), { checked: 0, explained: 0, searches: 0 });
   assert.equal(searches.length, 1);
 
-  const calendar = await unlistedCalendar(db);
+  const calendar = await unlistedCalendar(db, t1);
   const entry = calendar.recent.find((e) => e.cell === mystery.id)!;
   assert.equal(entry.cause, "Pop-up night market");
   assert.equal(entry.sourceUrl, "https://example.com/market");
@@ -135,6 +144,33 @@ test("unexplained surges are tracked, looked into once, and shown on the calenda
   annotateSurges(onScreen, calendar.recent, t1);
   assert.equal(onScreen[0].unlisted?.cause, "Pop-up night market");
   assert.equal(onScreen[1].unlisted, undefined);
+});
+
+test("only the strongest few surges per snapshot are recorded, and none on holidays", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const { trackUnlisted } = await import("@/server/pulse/unlisted");
+  const db = await getDb();
+  const many = [3.1, 5, 3.3, 4.2, 3.8].map((score, i) => surge(`7100:-${8800 + i}`, 42.3 + i / 100, -71.1, score));
+  assert.equal(await trackUnlisted(db, many, new Date("2026-12-27T20:00:00Z")), 0, "nothing on Dec 27");
+  assert.equal(await trackUnlisted(db, many, new Date(T0.getTime() + 7 * 86400_000)), 3);
+  const cells = await db.query<{ peak: number }>("select peak from unlisted where cell like '7100:%' order by peak desc");
+  assert.deepEqual(cells.map((r) => r.peak.toFixed(1)), ["5.0", "4.2", "3.8"]);
+});
+
+test("cities without a web budget never search", async () => {
+  const { withCity } = await import("@/cities/server");
+  const { getDb } = await import("@/server/db/client");
+  const { investigateUnlisted, trackUnlisted } = await import("@/server/pulse/unlisted");
+  await withCity("nyc", async () => {
+    const db = await getDb();
+    const before = searches.length;
+    const s = surge("6790:-9248", 40.75, -73.98, 4.5);
+    await trackUnlisted(db, [s], T0);
+    await trackUnlisted(db, [s], new Date(T0.getTime() + 30 * 60_000));
+    const result = await investigateUnlisted(db, new Date(T0.getTime() + 31 * 60_000));
+    assert.deepEqual(result, { checked: 0, explained: 0, searches: 0 });
+    assert.equal(searches.length, before);
+  });
 });
 
 test("exit advice for a game tonight, with departures and bikes", async () => {
