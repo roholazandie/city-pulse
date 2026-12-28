@@ -5,7 +5,7 @@ import type { Db } from "@/server/db/client";
 import { BY_OWNER } from "@/server/events/owners";
 import { titleTokens } from "@/server/ingest/match";
 import { distanceKm } from "@/shared/geo";
-import { isPlaceKind, uniqueSessions, type Place, type PlaceKind, type Session } from "@/shared/places";
+import { isPlaceKind, uniqueSessions, type LeftOutPlace, type LeftOutReason, type Place, type PlaceKind, type Session } from "@/shared/places";
 
 // Below this the model thought a place ordinary or already well known; it stays out of the list.
 export const MIN_INTEREST = 4;
@@ -235,4 +235,42 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number, s
     }
   }
   return added;
+}
+
+/**
+ * What the screening left out, for a look and a second chance: places closed or online only
+ * (from their own sites), ones that aren't somewhere to go, and ones rated too well known or
+ * ordinary to list.
+ */
+export async function leftOut(db: Db): Promise<LeftOutPlace[]> {
+  const rows = await db.query<{
+    id: string;
+    name: string;
+    kind: string | null;
+    blurb: string | null;
+    neighborhood: string | null;
+    url: string | null;
+    hidden: boolean;
+    closed: boolean;
+    interest: number | null;
+  }>(
+    `select id, name, kind, blurb, neighborhood, url, hidden, closed, interest from places
+     where hidden or (interest is not null and interest < ${MIN_INTEREST})
+     order by closed desc, hidden desc, interest desc nulls last, name`,
+  );
+  return rows.map((r) => {
+    const reason: LeftOutReason = r.closed ? "closed" : r.hidden ? "not-a-place" : "ordinary";
+    return { id: r.id, name: r.name, kind: isPlaceKind(r.kind) ? r.kind : "curious", reason, blurb: r.blurb, neighborhood: r.neighborhood, url: r.url };
+  });
+}
+
+/** Brings a left-out place back for good: listed, and treated like one added by hand (never screened out again). */
+export async function restorePlace(db: Db, id: string): Promise<boolean> {
+  const rows = await db.query(
+    `update places set hidden = false, closed = false, rescreen = false, source = 'hand',
+       interest = greatest(coalesce(interest, 0), 7)
+     where id = $1 returning id`,
+    [id],
+  );
+  return rows.length > 0;
 }

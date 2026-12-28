@@ -13,6 +13,11 @@ import { env } from "@/server/env";
 /** SQL condition on a `device` column: the vote is from one of the owner's devices. */
 export const BY_OWNER = "device in (select device from owners)";
 
+/** Whether a device is one of the owner's. */
+export async function isOwner(db: Db, device: string): Promise<boolean> {
+  return (await db.query("select 1 from owners where device = $1", [device])).length > 0;
+}
+
 /** Records the owner's devices: OWNER_DEVICES, and this one if the city has no owner yet. */
 export async function noteVoter(db: Db, device: string) {
   for (const d of env.ownerDevices())

@@ -1,16 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CACHED, canUseCache, fetchPlaces, fetchRegulars, postJson } from "@/client/api";
+import { CACHED, canUseCache, fetchPlaces, fetchRegulars, getJson, postJson } from "@/client/api";
 import { useCity } from "@/client/cityStore";
 import { deviceId } from "@/client/device";
 import { hue, PLACE_HUE, tint } from "@/client/hues";
 import { mapsUrl } from "@/client/maps";
 import type { Here } from "@/client/types";
 import { GetThere } from "@/components/events/GetThere";
-import { Chip, CollapsibleSection, Loading, PinIcon, SectionLabel, Tag, Thumb } from "@/components/ui";
+import { Chevron, Chip, CollapsibleSection, Loading, PinIcon, SectionLabel, Tag, Thumb } from "@/components/ui";
 import { localSlot } from "@/shared/geo";
-import { PLACE_KIND_LABEL, sessionTime, type Place, type PlaceKind, type Session } from "@/shared/places";
+import {
+  LEFT_OUT_LABEL,
+  PLACE_KIND_LABEL,
+  sessionTime,
+  type LeftOutPlace,
+  type LeftOutReason,
+  type Place,
+  type PlaceKind,
+  type Session,
+} from "@/shared/places";
 
 const PAGE = 25;
 
@@ -218,7 +227,81 @@ export function PlacesView({ here }: { here: Here }) {
         </button>
       )}
       <p className="mt-4 text-center text-xs text-muted">Thumbs up shows more like it; thumbs down hides a place.</p>
+      <LeftOutSection />
     </>
+  );
+}
+
+const REASON_HUE: Record<LeftOutReason, "rose" | "slate" | "amber"> = { closed: "rose", "not-a-place": "slate", ordinary: "amber" };
+
+/** What the screening left out, loaded on request, with a way to bring a place back. */
+function LeftOutSection() {
+  const [open, setOpen] = useState(false);
+  const [left, setLeft] = useState<LeftOutPlace[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const toggle = () => {
+    setOpen(!open);
+    if (!left)
+      getJson<{ left: LeftOutPlace[] }>("/api/places?left").then(
+        (r) => setLeft(r.left),
+        (err) => setNote(String(err)),
+      );
+  };
+  const restore = (p: LeftOutPlace) =>
+    postJson("/api/places", { device: deviceId(), placeId: p.id, restore: true }).then(
+      () => {
+        setLeft((prev) => prev?.filter((x) => x.id !== p.id) ?? null);
+        setNote(`${p.name} is back in the list.`);
+      },
+      (err) => setNote(err instanceof Error ? err.message : String(err)),
+    );
+  const groups = (Object.keys(LEFT_OUT_LABEL) as LeftOutReason[])
+    .map((reason) => ({ reason, places: (left ?? []).filter((p) => p.reason === reason) }))
+    .filter((g) => g.places.length);
+  return (
+    <section className="mt-6">
+      <button onClick={toggle} aria-expanded={open} className="mx-auto flex items-center gap-1.5 text-[13px] font-medium text-muted">
+        Places the screening left out
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="mt-3 grid gap-3">
+          <p className="text-center text-[12.5px] text-muted">Bring one back and it stays in the list for good.</p>
+          {note && <p className="rounded-xl bg-surface-2 px-3 py-2 text-center text-[13px]">{note}</p>}
+          {!left && !note && <p className="text-center text-[13px] text-muted">Loading…</p>}
+          {groups.map(({ reason, places }) => (
+            <div key={reason}>
+              <SectionLabel aside={`${places.length}`}>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full" style={{ background: hue(REASON_HUE[reason]) }} />
+                  {LEFT_OUT_LABEL[reason]}
+                </span>
+              </SectionLabel>
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl bg-surface">
+                {places.map((p) => (
+                  <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                    <PlaceIcon kind={p.kind} size={30} />
+                    <span className="min-w-0 flex-1">
+                      {p.url ? (
+                        <a href={p.url} target="_blank" rel="noreferrer" className="block truncate text-[14.5px] font-medium">
+                          {p.name}
+                        </a>
+                      ) : (
+                        <span className="block truncate text-[14.5px] font-medium">{p.name}</span>
+                      )}
+                      <span className="block truncate text-[12px] text-muted">{p.blurb ?? [PLACE_KIND_LABEL[p.kind], p.neighborhood].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <button onClick={() => restore(p)} className="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-[12.5px] font-medium text-accent">
+                      Bring back
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

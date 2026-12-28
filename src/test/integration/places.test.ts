@@ -263,6 +263,27 @@ test("re-screening drops organizations that aren't somewhere to go, without sear
   assert.deepEqual(row, { hidden: true, rescreen: false });
 });
 
+test("the places left out can be listed, and the owner can bring one back", async () => {
+  const { GET, POST } = await import("@/app/api/places/route");
+  const { left } = await (await GET(new Request("http://app/api/places?left"))).json();
+  const reason = (name: string) => left.find((p: { name: string }) => p.name === name)?.reason;
+  assert.equal(reason("WRBB Radio"), "not-a-place");
+  assert.equal(reason("Bowlero"), "not-a-place");
+  assert.equal(reason("Saturday Sketch Club"), "closed", "online only");
+  assert.equal(reason("Museum of Fine Arts"), "ordinary");
+
+  const restore = (device: string, placeId: string) =>
+    POST(new Request("http://app/api/places", { method: "POST", body: JSON.stringify({ device, placeId, restore: true }) }));
+  assert.equal((await restore("00000000-0000-4000-8000-000000000002", "web:wrbb")).status, 403, "not the owner");
+  assert.equal((await restore("00000000-0000-4000-8000-000000000001", "web:wrbb")).status, 200);
+  const { places } = await (await GET(new Request("http://app/api/places"))).json();
+  assert.ok(places.some((p: { id: string }) => p.id === "web:wrbb"), "back in the list");
+  // And never screened out again.
+  const { getDb } = await import("@/server/db/client");
+  const [row] = await (await getDb()).query<{ source: string }>("select source from places where id = 'web:wrbb'");
+  assert.equal(row.source, "hand");
+});
+
 test("cities without a places catalog get an empty list and no refresh", async () => {
   const { GET } = await import("@/app/api/places/route");
   const res = await (await GET(new Request("http://app/api/places?city=nyc"))).json();

@@ -85,6 +85,25 @@ export function uniqueSessions(sessions: Session[]): Session[] {
   return [...seen.values()].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
 }
 
+/** Why a place isn't in the catalog. */
+export type LeftOutReason = "closed" | "not-a-place" | "ordinary";
+
+export const LEFT_OUT_LABEL: Record<LeftOutReason, string> = {
+  closed: "Closed or online only",
+  "not-a-place": "Not somewhere to go",
+  ordinary: "Well known or ordinary",
+};
+
+export interface LeftOutPlace {
+  id: string;
+  name: string;
+  kind: PlaceKind;
+  reason: LeftOutReason;
+  blurb: string | null;
+  neighborhood: string | null;
+  url: string | null;
+}
+
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /** "Mon", "monday", "Mondays" → 1; null when it isn't a weekday. */
