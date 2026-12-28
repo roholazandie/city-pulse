@@ -20,4 +20,18 @@ export const places: FoundPlace[] = [
     lat: 42.3406947,
     lon: -71.1206199,
   },
+  {
+    // The screening kept leaving it out; brought back by the owner.
+    name: "Eugene Galleries, Inc.",
+    kind: "art",
+    blurb: "Tiny Beacon Hill shop of antique maps and prints, especially old Boston",
+    address: "76 Charles St, Boston",
+    neighborhood: "Beacon Hill",
+    url: "http://www.eugenegalleries.com/",
+    instagram: null,
+    schedule: null,
+    sessions: [],
+    lat: null,
+    lon: null,
+  },
 ];
