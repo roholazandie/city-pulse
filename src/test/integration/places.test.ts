@@ -55,6 +55,7 @@ stubFetch(
         { id: id("Museum of Fine Arts"), keep: true, kind: "curious", interest: 3, neighborhood: "Fenway", blurb: "The big art museum" },
         { id: id("Bowlero"), keep: false, kind: "games", interest: 2, neighborhood: null, blurb: null },
         { id: id("WRBB Radio"), keep: false, kind: "music", interest: 3, neighborhood: null, blurb: null },
+        { id: id("Pucker Gallery"), keep: true, kind: "art", interest: 6, neighborhood: "Back Bay", blurb: "Walk-in gallery of ceramics and paintings" },
       ];
       return claude(JSON.stringify({ places: verdicts.filter((v) => v.id >= 0) }));
     }
@@ -253,14 +254,21 @@ test("re-screening drops organizations that aren't somewhere to go, without sear
     `insert into places (id, name, kind, blurb, source, interest, rescreen)
      values ('web:wrbb', 'WRBB Radio', 'music', 'College radio station with live sessions', 'web', 7, true)`,
   );
+  // Dropped by an earlier, stricter screening: looked at again.
+  await db.query(
+    `insert into places (id, name, kind, source, interest, hidden, rescreen)
+     values ('osm:node/77', 'Pucker Gallery', 'art', 'osm', 2, true, true)`,
+  );
   const searchesBefore = themes.length;
   const { GET } = await import("@/app/api/discover/route");
   const res = await (await GET(new Request("http://app/api/discover?city=boston&step=screen"))).json();
-  assert.equal(res.rated, 1);
+  assert.equal(res.rated, 2);
   assert.deepEqual(res.themes, []);
   assert.equal(themes.length, searchesBefore, "no web searches");
   const [row] = await db.query<{ hidden: boolean; rescreen: boolean }>("select hidden, rescreen from places where id = 'web:wrbb'");
   assert.deepEqual(row, { hidden: true, rescreen: false });
+  const [gallery] = await db.query<{ hidden: boolean; interest: number }>("select hidden, interest from places where id = 'osm:node/77'");
+  assert.deepEqual(gallery, { hidden: false, interest: 6 }, "a walk-in gallery is a place");
 });
 
 test("the places left out can be listed, and the owner can bring one back", async () => {

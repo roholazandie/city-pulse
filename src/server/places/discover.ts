@@ -118,7 +118,8 @@ async function rateNew(db: Db, usage: Usage, until: number): Promise<{ rated: nu
     // Hand-added places are the owner's picks: never screened out.
     const batch = await db.query<{ id: string; name: string; tags: Record<string, string> | null; url: string | null; blurb: string | null; schedule: string | null }>(
       `select id, name, tags, url, blurb, schedule from places
-       where (interest is null or rescreen) and not hidden and source <> 'hand' order by first_seen limit ${RATE_BATCH}`,
+       where (interest is null or rescreen) and (not hidden or rescreen) and not closed and source <> 'hand'
+       order by first_seen limit ${RATE_BATCH}`,
     );
     if (!batch.length) break;
     const lines = batch.map((p, i) => {

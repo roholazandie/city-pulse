@@ -395,6 +395,14 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
       `update places set rescreen = true where not hidden`,
     ],
   },
+  {
+    id: 17,
+    name: "re-screen what the screening left out",
+    // The screening dropped walk-in galleries and famous museums as "not a place"; with keep
+    // now only about whether it's a place (fame goes in interest), everything it left out,
+    // except places closed for good, gets screened again.
+    statements: [`update places set rescreen = true where hidden and not closed`],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */
