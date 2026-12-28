@@ -48,7 +48,7 @@ export interface DiscoverSummary {
 }
 
 // The route allows 300 s; this leaves room to answer.
-export async function refreshPlaces(db: Db, budgetMs = 275_000): Promise<DiscoverSummary> {
+export async function refreshPlaces(db: Db, { budgetMs = 275_000, search = true } = {}): Promise<DiscoverSummary> {
   const deadline = Date.now() + budgetMs;
   const usage: Usage = { calls: 0, input: 0, output: 0, searches: 0 };
   const summary: DiscoverSummary = { osm: 0, rated: 0, kept: 0, themes: [], found: 0, added: 0, usage, errors: [] };
@@ -65,11 +65,11 @@ export async function refreshPlaces(db: Db, budgetMs = 275_000): Promise<Discove
   }
   try {
     // Screening gets the time a theme doesn't need; each call is capped by the client timeout.
-    Object.assign(summary, await rateNew(db, usage, deadline - THEME_WORST_MS - RATE_TIMEOUT_MS));
+    Object.assign(summary, await rateNew(db, usage, deadline - (search ? THEME_WORST_MS : 0) - RATE_TIMEOUT_MS));
   } catch (err) {
     summary.errors.push(`rate: ${err instanceof Error ? err.message : err}`);
   }
-  for (const theme of await nextThemes(db)) {
+  for (const theme of search ? await nextThemes(db) : []) {
     // Only start a theme that can finish, at its slowest, inside the budget.
     if (Date.now() + THEME_WORST_MS > deadline) break;
     try {
@@ -115,15 +115,17 @@ async function rateNew(db: Db, usage: Usage, until: number): Promise<{ rated: nu
   let rated = 0;
   let kept = 0;
   while (Date.now() < until) {
-    const batch = await db.query<{ id: string; name: string; tags: Record<string, string> | null; url: string | null }>(
-      `select id, name, tags, url from places where interest is null and not hidden order by first_seen limit ${RATE_BATCH}`,
+    // Hand-added places are the owner's picks: never screened out.
+    const batch = await db.query<{ id: string; name: string; tags: Record<string, string> | null; url: string | null; blurb: string | null; schedule: string | null }>(
+      `select id, name, tags, url, blurb, schedule from places
+       where (interest is null or rescreen) and not hidden and source <> 'hand' order by first_seen limit ${RATE_BATCH}`,
     );
     if (!batch.length) break;
     const lines = batch.map((p, i) => {
       const tags = Object.entries(p.tags ?? {})
         .map(([k, v]) => `${k}=${v}`)
         .join(", ");
-      return `${i} | ${p.name} | ${tags} | ${p.url ?? ""}`;
+      return `${i} | ${p.name} | ${tags} | ${p.url ?? ""} | ${[p.blurb, p.schedule].filter(Boolean).join(" · ")}`;
     });
     const verdicts = new Map((await ratePlaces(lines, usage, RATE_TIMEOUT_MS)).map((v) => [v.id, v]));
     for (const [i, p] of batch.entries()) {
@@ -133,7 +135,7 @@ async function rateNew(db: Db, usage: Usage, until: number): Promise<{ rated: nu
       const interest = v ? Math.max(1, Math.min(10, Math.round(v.interest))) : 0;
       await db.query(
         `update places set interest = $2, hidden = $3, kind = coalesce($4, kind), blurb = coalesce($5, blurb),
-           neighborhood = coalesce($6, neighborhood) where id = $1`,
+           neighborhood = coalesce($6, neighborhood), rescreen = false where id = $1`,
         [p.id, interest, !keep, v?.kind ?? null, v?.blurb ?? null, v?.neighborhood ?? null],
       );
       rated++;

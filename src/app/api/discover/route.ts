@@ -11,6 +11,7 @@ export const maxDuration = 300;
 /**
  * Refreshes the city's places: OpenStreetMap, the model's screening, and a few web searches.
  * ?step=verify instead checks places against their own websites. Both called weekly.
+ * ?step=screen only re-screens (no searches).
  */
 async function handleGet(request: Request) {
   const denied = requireCron(request);
@@ -23,7 +24,8 @@ async function handleGet(request: Request) {
       if (!currentCity().placesCatalog) return Response.json({ checked: 0, usage });
       return Response.json({ ...(await verifyPlaces(db, 250_000, usage)), usage });
     }
-    return Response.json(await refreshPlaces(db));
+    // ?step=screen re-screens places without new searches (after the screening rules change).
+    return Response.json(await refreshPlaces(db, { search: new URL(request.url).searchParams.get("step") !== "screen" }));
   } catch (err) {
     return serverError("discover", err, "The places refresh failed; see the server logs.");
   }

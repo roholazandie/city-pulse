@@ -383,6 +383,18 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
          or exists (select 1 from jsonb_array_elements(sessions) s where s->>'start' < '10:00'))`,
     ],
   },
+  {
+    id: 16,
+    name: "re-screen places",
+    // The screening now also leaves out organizations that aren't somewhere to go (a radio
+    // station, an office); everything shown is screened again, with what's known about it.
+    // They stay listed as they are until screened again. Hand-added places are marked as such
+    // on the next refresh, before screening.
+    statements: [
+      `alter table places add column if not exists rescreen boolean not null default false`,
+      `update places set rescreen = true where not hidden`,
+    ],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

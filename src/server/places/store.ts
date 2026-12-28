@@ -177,7 +177,7 @@ const HAND_ADDED_INTEREST = 8;
 /** Saves the city's hand-added places (src/cities/<city>/places.ts). */
 export async function saveHandAdded(db: Db): Promise<number> {
   const places = cityServer().places ?? [];
-  return places.length ? saveFound(db, places, HAND_ADDED_INTEREST) : 0;
+  return places.length ? saveFound(db, places, HAND_ADDED_INTEREST, "hand") : 0;
 }
 
 /**
@@ -185,7 +185,7 @@ export async function saveHandAdded(db: Db): Promise<number> {
  * earlier search) gets the web's details (schedule, sessions, a better line) instead of a
  * duplicate. Returns how many were new.
  */
-export async function saveFound(db: Db, found: FoundPlace[], interest: number): Promise<number> {
+export async function saveFound(db: Db, found: FoundPlace[], interest: number, source: "web" | "hand" = "web"): Promise<number> {
   const existing = await db.query<{
     id: string;
     name: string;
@@ -208,9 +208,9 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
            url = coalesce(url, $5), address = coalesce(address, $6), neighborhood = coalesce(neighborhood, $7),
            kind = $8, interest = greatest(coalesce(interest, 0), $9), instagram = coalesce(instagram, $10),
            -- Found again brings back one the screening left out, but not one that has closed.
-           hidden = closed, last_seen = now()
+           hidden = closed, last_seen = now(), source = case when $11 = 'hand' then 'hand' else source end
          where id = $1`,
-        [match.id, f.blurb, f.schedule, JSON.stringify(f.sessions), f.url, f.address, f.neighborhood, f.kind, interest, f.instagram],
+        [match.id, f.blurb, f.schedule, JSON.stringify(f.sessions), f.url, f.address, f.neighborhood, f.kind, interest, f.instagram, source],
       );
       continue;
     }
@@ -224,8 +224,8 @@ export async function saveFound(db: Db, found: FoundPlace[], interest: number): 
       id = candidate;
       inserted = await db.query(
         `insert into places (id, name, kind, blurb, lat, lon, address, neighborhood, url, instagram, schedule, sessions, source, interest)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::jsonb,'web',$13) on conflict (id) do nothing returning id`,
-        [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.instagram, f.schedule, JSON.stringify(f.sessions), interest],
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::jsonb,$14,$13) on conflict (id) do nothing returning id`,
+        [id, f.name, f.kind, f.blurb, f.lat, f.lon, f.address, f.neighborhood, f.url, f.instagram, f.schedule, JSON.stringify(f.sessions), interest, source],
       );
       if (inserted.length) break;
     }

@@ -48,16 +48,15 @@ stubFetch(
     const user = String(body.messages[0].content);
     if (system.includes("You get places from OpenStreetMap")) {
       assert.doesNotMatch(user, /Slanted Boulder/);
-      const id = (name: string) => Number(user.match(new RegExp(`^(\\d+) \\| ${name}`, "m"))![1]);
-      return claude(
-        JSON.stringify({
-          places: [
-            { id: id("Artisan's Asylum"), keep: true, kind: "making", interest: 8, neighborhood: "Allston", blurb: "Huge makerspace with classes and open shop nights" },
-            { id: id("Museum of Fine Arts"), keep: true, kind: "curious", interest: 3, neighborhood: "Fenway", blurb: "The big art museum" },
-            { id: id("Bowlero"), keep: false, kind: "games", interest: 2, neighborhood: null, blurb: null },
-          ],
-        }),
-      );
+      assert.doesNotMatch(user, /Crafts Zone/, "hand-added places are never screened");
+      const id = (name: string) => Number(user.match(new RegExp(`^(\\d+) \\| ${name}`, "m"))?.[1] ?? -1);
+      const verdicts = [
+        { id: id("Artisan's Asylum"), keep: true, kind: "making", interest: 8, neighborhood: "Allston", blurb: "Huge makerspace with classes and open shop nights" },
+        { id: id("Museum of Fine Arts"), keep: true, kind: "curious", interest: 3, neighborhood: "Fenway", blurb: "The big art museum" },
+        { id: id("Bowlero"), keep: false, kind: "games", interest: 2, neighborhood: null, blurb: null },
+        { id: id("WRBB Radio"), keep: false, kind: "music", interest: 3, neighborhood: null, blurb: null },
+      ];
+      return claude(JSON.stringify({ places: verdicts.filter((v) => v.id >= 0) }));
     }
     if (system.includes("read a place's own website")) {
       if (user.includes("Place: Saturday Sketch Club"))
@@ -245,6 +244,23 @@ test("only the owner's devices shape picks for everyone", async () => {
   assert.deepEqual([...(await tasteSummary(db)).muted], []);
   await mute("00000000-0000-4000-8000-000000000001", ["comedy"]);
   assert.deepEqual([...(await tasteSummary(db)).muted], ["comedy"]);
+});
+
+test("re-screening drops organizations that aren't somewhere to go, without searching", async () => {
+  const { getDb } = await import("@/server/db/client");
+  const db = await getDb();
+  await db.query(
+    `insert into places (id, name, kind, blurb, source, interest, rescreen)
+     values ('web:wrbb', 'WRBB Radio', 'music', 'College radio station with live sessions', 'web', 7, true)`,
+  );
+  const searchesBefore = themes.length;
+  const { GET } = await import("@/app/api/discover/route");
+  const res = await (await GET(new Request("http://app/api/discover?city=boston&step=screen"))).json();
+  assert.equal(res.rated, 1);
+  assert.deepEqual(res.themes, []);
+  assert.equal(themes.length, searchesBefore, "no web searches");
+  const [row] = await db.query<{ hidden: boolean; rescreen: boolean }>("select hidden, rescreen from places where id = 'web:wrbb'");
+  assert.deepEqual(row, { hidden: true, rescreen: false });
 });
 
 test("cities without a places catalog get an empty list and no refresh", async () => {

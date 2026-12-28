@@ -13,7 +13,7 @@ on:
       step:
         description: "What to run (manual runs)"
         type: choice
-        options: [all, verify]
+        options: [all, verify, screen]
         default: all
 jobs:
   discover:
@@ -26,8 +26,8 @@ jobs:
     steps:
       - if: inputs.step != 'verify'
         run: |
-          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}"
+          curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}${{ inputs.step == 'screen' && '&step=screen' || '' }}"
       # Checked even when the refresh failed: the two are independent.
-      - if: always()
+      - if: always() && inputs.step != 'screen'
         run: |
           curl -fsS --max-time 330 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/discover?city=${{ matrix.city }}&step=verify"

@@ -199,7 +199,7 @@ const PlaceRatings = z.object({
   places: z.array(
     z.object({
       id: z.number(),
-      keep: z.boolean().describe("false for chains, closed or private places, online-only groups, plaques, and things that aren't somewhere to go"),
+      keep: z.boolean().describe("false for chains, closed or private places, online-only groups, plaques, and organizations that aren't somewhere to go (radio or TV stations, publications, offices and companies, online shops, booking services, schools only for enrolled students, churches outside of public events, private clubs)"),
       kind: z.enum(PLACE_KINDS),
       interest: z.number().describe("1-10"),
       neighborhood: z.string().nullable(),
@@ -208,18 +208,18 @@ const PlaceRatings = z.object({
   ),
 });
 
-const RATE_PLACES_SYSTEM = () => `You help a curious adult living in ${currentCity().name} discover lasting places they may not know: somewhere to make, learn, play or explore, ideally hands-on. You get places from OpenStreetMap (name, tags, website).
+const RATE_PLACES_SYSTEM = () => `You help a curious adult living in ${currentCity().name} discover lasting places they may not know: somewhere to make, learn, play or explore, ideally hands-on. You get places from OpenStreetMap or a web search (name, tags, website, and what is known about it).
 
-For each: keep it only if it is a real place a visitor can go to and do or see something (not a chain store or franchise gym, a private studio, a plaque, a statue, a single garden plot, a race course marker, or something closed). Kinds: ${PLACE_KINDS.join(", ")}.
+For each: keep it only if it is a real place a visitor can walk into and do or see something, open to the public. Leave out: chain stores and franchise gyms, private studios, plaques, statues, single garden plots, race course markers, anything closed, groups that only meet online, and organizations that aren't somewhere to go even if they host the odd event (radio or TV stations, publications, offices and companies, online shops, booking services, schools only for enrolled students, churches outside of public events, private clubs). Kinds: ${PLACE_KINDS.join(", ")}.
 interest is 1-10 for discovery: 7+ for distinctive, independent, hands-on or unusual places (a community pottery studio, a tiny odd museum, a makerspace with open nights); 4-6 for good but ordinary ones; 1-3 for places every local already knows (the big famous museums and landmarks) or that are dull. Write the blurb in English, concretely ("Drop-in wheel throwing and glazing nights"); null if you don't actually know the place, rather than guessing.`;
 
-/** Screens and rates OpenStreetMap places (no web search): keep or drop, kind, interest, a line. */
+/** Screens and rates places (no web search): keep or drop, kind, interest, a line. */
 export async function ratePlaces(lines: string[], usage: Usage, timeoutMs?: number): Promise<z.infer<typeof PlaceRatings>["places"]> {
   const user = `Places (id | name | tags | website):\n${lines.join("\n")}`;
   return (await parse(PlaceRatings, RATE_PLACES_SYSTEM(), user, "low", usage, timeoutMs)).places;
 }
 
-const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, not online-only or virtual groups (it must meet somewhere you can go), and not chains or famous landmarks.
+const DISCOVER_SYSTEM = () => `You find lasting places and regular sessions in ${currentCity().region} for a curious adult who likes discovering things most locals don't know about: small, independent, hands-on, welcoming to drop-ins. Not one-off events, not online-only or virtual groups (it must meet somewhere you can go), not chains or famous landmarks, and not organizations that aren't somewhere to go (radio or TV stations, publications, offices and companies, online shops, booking services, schools only for enrolled students, churches outside of public events, private clubs).
 
 Search the web (local blogs, Reddit threads, the places' own sites, maps listings) for the theme you're given. Small places and groups often only post on Instagram, so make at least one search aimed at it (e.g. "figure drawing Somerville instagram" or site:instagram.com with the theme's words and a neighborhood), and note each place's Instagram account when you see it. Check each place is still open or still running (a recent post counts). Prefer specific details: what you actually do there, the regular schedule, the price.
 
