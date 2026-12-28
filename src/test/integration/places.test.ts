@@ -196,9 +196,10 @@ test("schedules are checked against the place's own website", async () => {
   const { GET } = await import("@/app/api/discover/route");
   const res = await (await GET(new Request("http://app/api/discover?city=boston&step=verify"))).json();
   assert.equal(res.changed, 1, "the search's Mon/Tue schedule is replaced by the site's");
-  // Artisan's Asylum's and Crafts Zone's sites don't answer here: they keep the schedule they
-  // have, unconfirmed. The sketch club turns out to meet only online: hidden.
-  assert.equal(res.unreachable, 2);
+  // Artisan's Asylum's site and the hand-added places' sites don't answer here: they keep the
+  // schedule they have, unconfirmed. The sketch club turns out to meet only online: hidden.
+  const { places: handAdded } = await import("@/cities/boston/places");
+  assert.equal(res.unreachable, 1 + handAdded.filter((p) => p.url).length);
   assert.equal(res.closed, 1);
   const { GET: list } = await import("@/app/api/places/route");
   const { places } = await (await list(new Request("http://app/api/places"))).json();
