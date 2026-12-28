@@ -9,7 +9,9 @@ import { isPlaceKind, uniqueSessions, type Place, type PlaceKind, type Session }
 
 // Below this the model thought a place ordinary or already well known; it stays out of the list.
 export const MIN_INTEREST = 4;
-const NEW_DAYS = 14;
+const NEW_DAYS = 7;
+// The catalog's first fill isn't "new": only places found after its first few days are.
+const FIRST_FILL_DAYS = 3;
 
 interface Row {
   id: string;
@@ -29,7 +31,7 @@ interface Row {
   first_seen: Date;
 }
 
-const toPlace = (r: Row, now: Date): Place => ({
+const toPlace = (r: Row, now: Date, newSince: number): Place => ({
   id: r.id,
   name: r.name,
   kind: isPlaceKind(r.kind) ? r.kind : "curious",
@@ -44,7 +46,7 @@ const toPlace = (r: Row, now: Date): Place => ({
   // Cleaned on the way out too, so rows saved before a fix (and ones a check can't reach) show right.
   sessions: uniqueSessions(r.sessions ?? []),
   confirmed: r.confirmed,
-  isNew: now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000,
+  isNew: new Date(r.first_seen).getTime() > newSince,
 });
 
 /**
@@ -68,15 +70,17 @@ export async function listPlaces(db: Db, device: string | null, now = new Date()
   for (const v of votes)
     if (v.kind && (v.owner || v.device === device)) kindScore.set(v.kind, (kindScore.get(v.kind) ?? 0) + v.vote);
   const dropped = new Set(votes.filter((v) => v.device === device && v.vote < 0).map((v) => v.place_id));
+  const firstSeen = Math.min(...rows.map((r) => new Date(r.first_seen).getTime()));
+  const newSince = Math.max(now.getTime() - NEW_DAYS * 86400_000, firstSeen + FIRST_FILL_DAYS * 86400_000);
   const score = (r: Row) =>
     (r.interest ?? 0) +
     Math.max(-2, Math.min(2, (kindScore.get(r.kind ?? "") ?? 0) * 0.5)) +
     (r.sessions?.length ? 0.5 : 0) +
-    (now.getTime() - new Date(r.first_seen).getTime() < NEW_DAYS * 86400_000 ? 0.5 : 0);
+    (new Date(r.first_seen).getTime() > newSince ? 0.5 : 0);
   return rows
     .filter((r) => !dropped.has(r.id))
     .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
-    .map((r) => toPlace(r, now));
+    .map((r) => toPlace(r, now, newSince));
 }
 
 /** Places with a regular session on that weekday (0 = Sunday), earliest first. */

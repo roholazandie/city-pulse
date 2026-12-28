@@ -6,6 +6,7 @@ import { addDays } from "@/shared/time";
 import { useEffect, useState } from "react";
 import { CACHED, fetchEvents, getJson, postJson } from "@/client/api";
 import { CATEGORY_LABEL } from "@/client/categories";
+import { categoryHue, hue } from "@/client/hues";
 import { deviceId } from "@/client/device";
 import { ago } from "@/client/format";
 import type { Here } from "@/client/types";
@@ -187,7 +188,7 @@ export function EventsView({ here, updatedAt }: { here: Here; updatedAt: string 
           Free
         </Chip>
         {categories.map((c) => (
-          <Chip key={c} active={category === c} onClick={() => setCategory(category === c ? null : c)}>
+          <Chip key={c} active={category === c} dot={hue(categoryHue(c))} onClick={() => setCategory(category === c ? null : c)}>
             {CATEGORY_LABEL[c] ?? c}
           </Chip>
         ))}

@@ -70,10 +70,18 @@ export function fixMeridiem(s: Session): Session {
   return { ...s, start: `${String(h).padStart(2, "0")}${s.start.slice(2)}` };
 }
 
-/** Each session once (the model sometimes lists one twice), in week order, with missing PMs fixed. */
+// Longer than this, it's opening hours ("10 AM–8 PM"), not a session you'd go to.
+const MAX_SESSION_MIN = 6 * 60;
+const isOpeningHours = (s: Session) => !!s.end && minutes(s.end) > minutes(s.start) && minutes(s.end) - minutes(s.start) > MAX_SESSION_MIN;
+
+/**
+ * Each session once (the model sometimes lists one twice), in week order, with missing PMs
+ * fixed and opening hours left out.
+ */
 export function uniqueSessions(sessions: Session[]): Session[] {
   const seen = new Map<string, Session>();
-  for (const s of sessions.map(fixMeridiem)) if (!seen.has(`${s.day}|${s.start}`)) seen.set(`${s.day}|${s.start}`, s);
+  for (const s of sessions.map(fixMeridiem).filter((s) => !isOpeningHours(s)))
+    if (!seen.has(`${s.day}|${s.start}`)) seen.set(`${s.day}|${s.start}`, s);
   return [...seen.values()].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
 }
 

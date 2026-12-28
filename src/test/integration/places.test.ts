@@ -171,7 +171,8 @@ test("the Places tab lists them best first, and a thumbs down hides one", async 
     { day: 1, start: "18:30", end: "21:30" },
     { day: 2, start: "18:30", end: "21:00" },
   ]);
-  assert.ok(drawing.distanceKm != null && drawing.isNew);
+  assert.ok(drawing.distanceKm != null);
+  assert.equal(drawing.isNew, false, "the first fill of the catalog isn't \"new\"");
   const asylum = places.find((p) => p.name === "Artisan's Asylum")!;
   assert.equal(asylum.schedule, "Thursdays 7 PM open studio");
 

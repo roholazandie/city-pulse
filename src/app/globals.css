@@ -22,6 +22,42 @@
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", monospace;
 }
 
+/*
+ * Category hues: one color per kind of thing (an event's category, a place's kind), the same
+ * in every city, so a glance tells music from markets. Deeper in light mode, brighter in dark.
+ * Used as a dot, an icon tile, or a tinted tag (see src/client/hues.ts).
+ */
+:root {
+  --hue-rose: #c92a4f;
+  --hue-orange: #d9480f;
+  --hue-amber: #a86a00;
+  --hue-lime: #4d7c0f;
+  --hue-green: #2b8a3e;
+  --hue-teal: #0b7285;
+  --hue-sky: #1971c2;
+  --hue-indigo: #4c5fd5;
+  --hue-violet: #7048e8;
+  --hue-grape: #9c36b5;
+  --hue-pink: #c2255c;
+  --hue-slate: #5c677a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hue-rose: #ff6b8b;
+    --hue-orange: #ff922b;
+    --hue-amber: #fcc419;
+    --hue-lime: #a9e34b;
+    --hue-green: #69db7c;
+    --hue-teal: #3bc9db;
+    --hue-sky: #4dabf7;
+    --hue-indigo: #8c9bff;
+    --hue-violet: #b197fc;
+    --hue-grape: #e599f7;
+    --hue-pink: #f783ac;
+    --hue-slate: #a5b0c0;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

@@ -150,22 +150,35 @@ export function PinIcon() {
 export function Chip({
   active,
   onClick,
+  dot,
   children,
 }: {
   active: boolean;
   onClick: () => void;
+  /** A color for a small dot before the label (a category's hue). */
+  dot?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`shrink-0 rounded-full px-3 py-1.5 font-medium transition-colors ${
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors ${
         active ? "bg-accent text-accent-ink" : "bg-surface-2 text-muted"
       }`}
     >
+      {dot && <span aria-hidden="true" className="size-2 rounded-full" style={{ background: active ? "currentColor" : dot }} />}
       {children}
     </button>
+  );
+}
+
+/** A small label in a category's hue, on a tint of it. */
+export function Tag({ color, background, children }: { color: string; background: string; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-none" style={{ color, background }}>
+      {children}
+    </span>
   );
 }
 

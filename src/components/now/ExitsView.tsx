@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { getJson } from "@/client/api";
 import { time } from "@/client/format";
 import { mapsUrl } from "@/client/maps";
-import { Chevron, SectionLabel } from "@/components/ui";
+import { Chevron, SectionLabel, Tag } from "@/components/ui";
 import type { ExitDetail, ExitPlan } from "@/server/transit/exits";
 import { useCity } from "@/client/cityStore";
 
@@ -14,7 +14,8 @@ export function ExitsView({ exits, asOf }: { exits: ExitPlan[]; asOf: string }) 
   return (
     <>
       <SectionLabel>Getting out</SectionLabel>
-      <div className="grid gap-2">
+      {/* min-w-0 children: a long event name truncates instead of widening the card past the screen. */}
+      <div className="grid grid-cols-1 gap-2">
         {exits.map((x) => (
           <ExitCard key={x.eventId} exit={x} now={Date.parse(asOf)} />
         ))}
@@ -29,20 +30,42 @@ function ExitCard({ exit: x, now }: { exit: ExitPlan; now: number }) {
   const started = Date.parse(x.start) <= now;
   const over = Date.parse(x.endsAt) <= now;
   return (
-    <article className="rounded-2xl bg-surface">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-3 p-4 text-left">
+    <article className="min-w-0 overflow-hidden rounded-2xl bg-surface">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full min-w-0 items-start gap-3 p-4 text-left">
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-display text-[17px] font-semibold leading-tight [font-stretch:92%]">
+          <span className="line-clamp-2 font-display text-[17px] font-semibold leading-tight [font-stretch:92%]">
             {x.eventName}
           </span>
-          <span className="mt-0.5 block text-[13px] text-muted">
+          <span className="mt-0.5 block truncate text-[13px] text-muted">
             {x.venue} · {over ? "letting out now" : `${started ? "ends" : `${time(x.start)}, ends`} ${x.estimated ? "about " : ""}${time(x.endsAt)}`}
           </span>
-          <span className="mt-2 block text-sm">
-            <strong className="font-semibold">{x.main.name}</strong> stays packed until about{" "}
-            <span className="font-mono text-[13px]">{time(x.clearsAt)}</span>
-            {x.busyNow && <span style={{ color: "var(--kind-crowding)" }}> · busy already</span>}. Walk {alt.walkMin} min to{" "}
-            <strong className="font-semibold">{alt.name}</strong> <span className="text-muted">({alt.lines})</span> instead.
+          {/* The jam and the way around it, as two stops. */}
+          <span className="mt-3 grid gap-2 text-[13.5px]">
+            <span className="flex min-w-0 items-start gap-2.5">
+              <span className="mt-[5px] size-2.5 shrink-0 rounded-full" style={{ background: "var(--kind-crowding)" }} />
+              <span className="min-w-0 flex-1">
+                <strong className="font-semibold">{x.main.name}</strong>
+                <span className="text-muted"> packed until ~{time(x.clearsAt)}</span>
+                {x.busyNow && (
+                  <>
+                    {" "}
+                    <Tag color="var(--kind-crowding)" background="color-mix(in srgb, var(--kind-crowding) 15%, transparent)">
+                      Busy now
+                    </Tag>
+                  </>
+                )}
+              </span>
+            </span>
+            <span className="flex min-w-0 items-start gap-2.5">
+              <span className="mt-[5px] size-2.5 shrink-0 rounded-full" style={{ background: "var(--hue-green)" }} />
+              <span className="min-w-0 flex-1">
+                <strong className="font-semibold">{alt.name}</strong>
+                <span className="text-muted">
+                  {" "}
+                  is quieter: {alt.walkMin} min walk · {alt.lines}
+                </span>
+              </span>
+            </span>
           </span>
         </span>
         <span className="mt-1 text-muted">

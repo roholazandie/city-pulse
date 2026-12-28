@@ -6,7 +6,8 @@ import { time } from "@/client/format";
 import { eventPlaceQuery, mapsUrl } from "@/client/maps";
 import type { Here } from "@/client/types";
 import { GetThere } from "@/components/events/GetThere";
-import { PinIcon, Thumb } from "@/components/ui";
+import { categoryHue, hue, tint } from "@/client/hues";
+import { PinIcon, Tag, Thumb } from "@/components/ui";
 import type { PulseEvent } from "@/server/events/store";
 
 export type RowActions = {
@@ -43,16 +44,26 @@ export function EventPlace({ event: e }: { event: PulseEvent }) {
   );
 }
 
+/** The category in its color, Free, then quieter facts: distance and where it was listed. */
 export function EventMeta({ event: e }: { event: PulseEvent }) {
   const sites = [...new Set(e.sources.map((s) => s.source))];
+  const h = categoryHue(e.category);
   return (
-    <p className="flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] font-medium uppercase tracking-[0.06em] text-muted">
-      {e.category && <span>{CATEGORY_LABEL[e.category] ?? e.category}</span>}
-      {e.price === "free" && <span className="text-accent">Free</span>}
-      <span title={sites.join(", ")}>{sites.length > 1 ? `✓ ${sites.length} sources` : sites[0]}</span>
-      {e.distanceKm != null && (
-        <span className="font-mono normal-case tracking-normal">{e.distanceKm.toFixed(1)} km</span>
+    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted">
+      {e.category && (
+        <Tag color={hue(h)} background={tint(h)}>
+          {CATEGORY_LABEL[e.category] ?? e.category}
+        </Tag>
       )}
+      {e.price === "free" && (
+        <Tag color={hue("green")} background={tint("green")}>
+          Free
+        </Tag>
+      )}
+      {e.distanceKm != null && <span className="font-mono tabular-nums">{e.distanceKm.toFixed(1)} km</span>}
+      <span className="min-w-0 truncate" title={sites.join(", ")}>
+        {sites.length > 1 ? `${sites.length} sources` : sites[0]}
+      </span>
     </p>
   );
 }
