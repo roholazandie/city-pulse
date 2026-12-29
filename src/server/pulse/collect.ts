@@ -9,8 +9,9 @@ import { EVENT_CAUSES, type Alert, type Vehicle } from "@/server/transit/types";
 import { cellOf, localDate, localSlot } from "@/shared/geo";
 
 const MIN_INTERVAL_MS = 4 * 60_000;
-// Raw snapshots feed the running baselines and are then only kept for debugging.
-const RAW_RETENTION_DAYS = 10;
+// Raw snapshots feed the running baselines, then only the last half hour is read (bike flow).
+// Two days are kept for debugging; at ten the table filled most of the free database tier.
+const RAW_RETENTION_DAYS = 2;
 // City-wide rows are one per snapshot, so a longer history is cheap.
 const CITY_RETENTION_DAYS = 180;
 const PUSH_LOG_RETENTION_DAYS = 30;
