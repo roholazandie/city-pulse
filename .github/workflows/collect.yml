@@ -3,7 +3,9 @@
 name: collect
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Every half hour (one snapshot per baseline slot): more often kept the database awake
+    # past the free compute allowance. Opening the app still takes a fresh snapshot.
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 jobs:
   collect:

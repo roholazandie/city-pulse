@@ -44,7 +44,7 @@ test("stale or missing previous counts don't count as flow", () => {
   assert.equal(steps.get("z"), null);
 });
 
-test("window flow sums the last half hour and needs enough time covered", () => {
+test("window flow sums the last hour of steps and needs enough time covered", () => {
   const now = at(40);
   assert.equal(
     windowFlow(
@@ -52,13 +52,13 @@ test("window flow sums the last half hour and needs enough time covered", () => 
         { ts: at(20), step: 2 },
         { ts: at(30), step: 3 },
         { ts: now, step: 1 },
-        { ts: at(5), step: 50 }, // older than 30 minutes: ignored
+        { ts: at(-15), step: 50 }, // outside the window: ignored
       ],
       now,
     ),
     6,
   );
-  // Two snapshots four minutes apart don't say anything about a half hour.
+  // Two snapshots four minutes apart say nothing about an hour.
   assert.equal(
     windowFlow(
       [

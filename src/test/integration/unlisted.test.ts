@@ -66,7 +66,7 @@ const surge = (id: string, lat: number, lon: number, score = 3.2): Surge => ({
   lon,
   score,
   confidence: "baseline",
-  reasons: ["+10 bikes in the last 30 min vs +1 usual: people are arriving"],
+  reasons: ["+10 bikes in the last hour vs +1 usual: people are arriving"],
   alerts: [],
   events: [],
 });

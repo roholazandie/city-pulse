@@ -9,7 +9,7 @@ import { EVENT_CAUSES, type Alert, type Vehicle } from "@/server/transit/types";
 import { cellOf, localDate, localSlot } from "@/shared/geo";
 
 const MIN_INTERVAL_MS = 4 * 60_000;
-// Raw snapshots feed the running baselines, then only the last half hour is read (bike flow).
+// Raw snapshots feed the running baselines, then only the last hour is read (bike flow).
 // Two days are kept for debugging; at ten the table filled most of the free database tier.
 const RAW_RETENTION_DAYS = 2;
 // City-wide rows are one per snapshot, so a longer history is cheap.
@@ -178,7 +178,7 @@ async function saveCells(db: Db, now: Date, stations: Station[], vehicles: Vehic
   if (!cells.size) return 0;
 
   // Bike flow: each station's clipped change since its last count, summed per cell, then
-  // summed again over the last half hour of snapshots.
+  // summed again over about the last hour of snapshots.
   const previous = new Map(
     (await db.query<{ station_id: string; bikes: number; ts: Date }>("select station_id, bikes, ts from station_state")).map(
       (r) => [r.station_id, { bikes: r.bikes, ts: new Date(r.ts) }],

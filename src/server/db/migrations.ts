@@ -403,6 +403,14 @@ export const MIGRATIONS: { id: number; name: string; statements: string[] }[] = 
     // except places closed for good, gets screened again.
     statements: [`update places set rescreen = true where hidden and not closed`],
   },
+  {
+    id: 18,
+    name: "half-hourly flow",
+    // Snapshots went from every 10 minutes to every 30, and flow from a half hour of steps to
+    // about an hour: the flow learned so far is on the old scale, so it's learned again.
+    // Fill and load don't depend on the schedule and are kept.
+    statements: [`update cell_baselines set n_flow = 0, mean_flow = null, var_flow = 0`],
+  },
 ];
 
 /** Applies pending migrations. One round trip when the schema is current. */

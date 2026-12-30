@@ -11,7 +11,7 @@ const surge = (over: Partial<Surge> = {}): Surge => ({
   lon: -71.103,
   score: 3,
   confidence: "baseline",
-  reasons: ["+9 bikes in the last 30 min"],
+  reasons: ["+9 bikes in the last hour"],
   alerts: [],
   events: [],
   ...over,

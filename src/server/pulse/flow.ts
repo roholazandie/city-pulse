@@ -8,13 +8,13 @@
  */
 
 /** Most bikes one station can gain or lose in one step and still count as people. */
-export const STATION_STEP_CAP = 3;
+export const STATION_STEP_CAP = 5;
 /** A station's previous count older than this is too stale to compare against. */
-export const MAX_STEP_GAP_MIN = 20;
-/** Flow is reported over this window... */
-export const FLOW_WINDOW_MIN = 30;
+export const MAX_STEP_GAP_MIN = 45;
+/** Flow is the steps of the snapshots in this window, about the last hour at a half-hourly schedule... */
+export const FLOW_WINDOW_MIN = 50;
 /** ...and only when the snapshots in it span at least this long. */
-export const MIN_FLOW_SPAN_MIN = 15;
+export const MIN_FLOW_SPAN_MIN = 20;
 
 const clip = (n: number, cap: number) => Math.max(-cap, Math.min(cap, n));
 

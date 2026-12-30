@@ -35,7 +35,7 @@ test("bikes flowing in faster than usual means people arriving", () => {
   const { surge } = scoreCell(cell({ flow: 9 }), base());
   assert.equal(surge?.kind, "arrivals");
   assert.equal(surge?.confidence, "baseline");
-  assert.match(surge!.reasons[0], /\+9 bikes in the last 30 min vs \+0 usual/);
+  assert.match(surge!.reasons[0], /\+9 bikes in the last hour vs \+0 usual/);
 });
 
 test("a handful of extra bikes isn't a crowd, even when unusual", () => {
@@ -43,7 +43,7 @@ test("a handful of extra bikes isn't a crowd, even when unusual", () => {
 });
 
 test("packed transit wins over arrivals when it's the stronger signal", () => {
-  const { surge } = scoreCell(cell({ flow: 5, load: 9 }), base());
+  const { surge } = scoreCell(cell({ flow: 9, load: 9 }), base());
   assert.equal(surge?.kind, "crowding");
   assert.equal(surge?.reasons.length, 2);
 });

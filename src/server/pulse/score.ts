@@ -16,9 +16,9 @@ export const Z_SURGE = 2;
 // Floors keep near-constant cells from producing huge z-scores on tiny wiggles.
 const FILL_SD_FLOOR = 0.07;
 const LOAD_SD_FLOOR = 1;
-const FLOW_SD_FLOOR = 2;
+const FLOW_SD_FLOOR = 3;
 // Ignore tiny flows even when they're unusual: a handful of bikes isn't a crowd.
-export const FLOW_MIN_BIKES = 4;
+export const FLOW_MIN_BIKES = 6;
 // Small cells swing on a single station, so dock fullness needs a few docks to mean anything.
 const MIN_DOCKS = 20;
 export const NEARBY_KM = 0.8;
@@ -49,7 +49,7 @@ export interface CellNow {
   stations: number;
   vehicles: number;
   load: number;
-  /** Net bike arrivals over the last 30 minutes, rebalancing-clipped (see flow.ts). */
+  /** Net bike arrivals over about the last hour, rebalancing-clipped (see flow.ts). */
   flow: number | null;
 }
 
@@ -110,7 +110,7 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
   if (zFlow != null && zFlow >= Z_SURGE && c.flow! >= FLOW_MIN_BIKES) {
     kind = "arrivals";
     score = zFlow;
-    reasons.push(`${signed(c.flow!)} bikes in the last 30 min vs ${signed(b.flow_mean!)} usual: people are arriving`);
+    reasons.push(`${signed(c.flow!)} bikes in the last hour vs ${signed(b.flow_mean!)} usual: people are arriving`);
   }
   if (enoughDocks && zFill != null && zFill >= Z_SURGE) {
     kind = "arrivals";
@@ -125,7 +125,7 @@ export function scoreCell(c: CellNow, b: Baseline | undefined): CellScore {
   if (!kind && zFlow != null && zFlow <= -2.5 && c.flow! <= -FLOW_MIN_BIKES) {
     kind = "exodus";
     score = -zFlow * 0.6;
-    reasons.push(`${signed(c.flow!)} bikes in the last 30 min vs ${signed(b.flow_mean!)} usual: people are leaving`);
+    reasons.push(`${signed(c.flow!)} bikes in the last hour vs ${signed(b.flow_mean!)} usual: people are leaving`);
   }
   if (!kind && enoughDocks && zFill != null && zFill <= -2.5) {
     kind = "exodus";

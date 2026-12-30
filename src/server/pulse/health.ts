@@ -8,7 +8,7 @@ import { latestComplete } from "@/server/pulse/collect";
 import { localDate } from "@/shared/geo";
 
 // GitHub's scheduler can run a few minutes late, so allow some slack.
-const SNAPSHOT_STALE_MIN = 40;
+const SNAPSHOT_STALE_MIN = 75;
 const INGEST_STALE_HOURS = 27;
 const FOLD_BACKLOG = 50;
 // A timetable-only city needs its timetable refreshed before it runs out.

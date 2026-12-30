@@ -18,14 +18,14 @@ import { cityTime, longDay, tz } from "@/shared/time";
  */
 
 // A new sighting within this long of the last one continues the same row.
-const CONTINUES_MIN = 45;
+const CONTINUES_MIN = 75;
 // Only clearly unusual surges go in the calendar, and only the strongest few per snapshot:
 // when dozens of places surge at once, it's the whole city (weather, rebalancing), not a
 // local happening.
 export const MIN_TRACK_SCORE = 3;
 const MAX_TRACK_PER_SNAPSHOT = 3;
 // Look into a surge once it has held for two snapshots.
-const MIN_HELD_MIN = 8;
+const MIN_HELD_MIN = 20;
 const CHECKS_PER_RUN = 2;
 // At most one web search per collection, and it must finish well inside the route's limit.
 const WEB_TIMEOUT_MS = 30_000;
@@ -163,7 +163,7 @@ export async function investigateUnlisted(
 ): Promise<{ checked: number; explained: number; searches: number }> {
   const candidates = await db.query<Row>(
     `select * from unlisted
-     where status = 'open' and last_seen >= $1::timestamptz - interval '30 minutes'
+     where status = 'open' and last_seen >= $1::timestamptz - interval '45 minutes'
        and last_seen - first_seen >= make_interval(mins => $2)
      order by peak desc limit ${CHECKS_PER_RUN}`,
     [now, MIN_HELD_MIN],
