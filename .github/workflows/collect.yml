@@ -5,7 +5,8 @@ on:
   schedule:
     # Every half hour (one snapshot per baseline slot): more often kept the database awake
     # past the free compute allowance. Opening the app still takes a fresh snapshot.
-    - cron: "*/30 * * * *"
+    - cron: "0 * * * *"
+    - cron: "30 * * * *"
   workflow_dispatch:
 jobs:
   collect:
@@ -15,7 +16,14 @@ jobs:
       matrix:
         city: [boston, nyc, milan]
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
       - run: |
           curl -fsS --max-time 90 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/collect?city=${{ matrix.city }}"
+      # Hourly health check, right after the top-of-the-hour snapshot so it shares that wake-up
+      # of the database instead of waking it again. The app pushes a notification when
+      # snapshots stop, sources keep failing, or the daily event update breaks; if the app
+      # itself is unreachable this step fails and GitHub emails you about the failed run.
+      - if: always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *')
+        run: |
+          curl -fsS --max-time 60 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${{ secrets.COLLECT_URL }}/api/health?city=${{ matrix.city }}"

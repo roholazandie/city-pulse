@@ -1,6 +1,6 @@
 # City Pulse
 
-A personal surge detector for your cities, currently Boston, New York and Milan. Tap the logo to switch cities. Every 10 minutes it saves a snapshot of each city (bike-share dock levels, transit crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
+A personal surge detector for your cities, currently Boston, New York and Milan. Tap the logo to switch cities. Every 30 minutes it saves a snapshot of each city (bike-share dock levels, transit crowding and service alerts). It then flags neighborhoods that are unusually busy compared to that same half-hour on similar days. It's a mobile-first PWA that you can add to your phone's home screen.
 
 ## How it works
 
@@ -15,7 +15,7 @@ A personal surge detector for your cities, currently Boston, New York and Milan.
 | Weather | NWS | Context |
 | Ticketed events (optional) | Ticketmaster Discovery | Explains surges that happen near a venue |
 
-**Bike flow.** Each snapshot also stores net bike arrivals per cell over the last ~30 minutes. Each 10-minute step is capped at 3 bikes per station, so a rebalancing truck counts like a busy few minutes rather than a crowd. Unusual flow is the main "people arriving" or "emptying out" signal, and unusually full or empty docks back it up.
+**Bike flow.** Each snapshot also stores net bike arrivals per cell over about the last hour. Each step between snapshots is capped at 5 bikes per station, so a rebalancing truck counts like a busy few minutes rather than a crowd. Unusual flow is the main "people arriving" or "emptying out" signal, and unusually full or empty docks back it up.
 
 **Road traffic (optional).** With `TOMTOM_API_KEY` set, each snapshot records citywide jams and their delay. Road closures whose description mentions an event (parade, race, festival…) show up as event alerts, the same way MBTA event detours do.
 
@@ -139,8 +139,8 @@ With no `DATABASE_URL`, data goes to an embedded Postgres (PGlite) in `.data/pgl
 
 1. Add a Postgres database: **Vercel → Storage → Neon** (the free tier is enough). This sets `DATABASE_URL`.
 2. Set `CRON_SECRET` to any random string and `ANTHROPIC_API_KEY` for the event pipeline. Optionally set `MBTA_API_KEY` and `TICKETMASTER_API_KEY` (see `.env.example`).
-3. Schedule `/api/collect` every 10 minutes. Vercel Hobby crons only run daily, so choose one of these:
-   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. Each workflow runs once per city (`?city=` in a matrix). `.github/workflows/collect.yml` (snapshots, every 10 min), `ingest.yml` (events, daily) and `health.yml` (hourly check) handle the rest.
+3. Schedule `/api/collect` every 30 minutes. Vercel Hobby crons only run daily, so choose one of these:
+   - **GitHub Actions** (free): push to GitHub and add the repo secrets `COLLECT_URL` and `CRON_SECRET`. Each workflow runs once per city (`?city=` in a matrix). `.github/workflows/collect.yml` (snapshots every 30 min, plus the hourly health check) and `ingest.yml` (events, daily) handle the rest.
    - **Vercel Pro**: add `{"crons":[{"path":"/api/collect","schedule":"*/10 * * * *"}]}` to `vercel.json`.
 
 ## Taste
@@ -163,4 +163,4 @@ The service worker (`public/sw.js`) keeps the app shell, static assets and the l
 ## Storage and health
 
 - **Storage.** Each snapshot is about 450 rows (roughly 70 KB). Once a snapshot is 2 hours old, it's folded into `cell_baselines`: a running mean and variance for each cell, weekday/weekend and half-hour slot (about 43k rows, a fixed size). Raw snapshots are deleted after 10 days, so the database stays around 100 MB instead of growing about 10 MB a day.
-- **Health.** `health.yml` calls `/api/health` every hour. It sends a push notification, at most once a day per problem, when snapshots stop, a live source fails three times in a row, the daily event update doesn't run, or an event update reports errors. If the app itself is unreachable, the workflow fails and GitHub emails you.
+- **Health.** `collect.yml` calls `/api/health` every hour, right after the top-of-the-hour snapshot so it doesn't wake the database separately (`health.yml` runs it by hand). It sends a push notification, at most once a day per problem, when snapshots stop, a live source fails three times in a row, the daily event update doesn't run, or an event update reports errors. If the app itself is unreachable, the workflow fails and GitHub emails you.

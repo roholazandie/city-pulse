@@ -1,10 +1,7 @@
-# Hourly health check: the app pushes a notification when snapshots stop, sources keep
-# failing, or the daily event update breaks. If the app itself is unreachable this job
-# fails, and GitHub emails you about the failed run.
+# Manual health check. The hourly one runs inside the collect workflow, right after a
+# snapshot, so it doesn't wake the database on its own.
 name: health
 on:
-  schedule:
-    - cron: "40 * * * *"
   workflow_dispatch:
 jobs:
   health:
